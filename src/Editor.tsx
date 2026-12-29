@@ -331,7 +331,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
       <header>
         <IconButton icon="back" name="All projects" onClick={async () => { await save(); if (written.current === latest.current) onClose(); }} />
         <strong className="project">{project.name}</strong>
-        <small className={`saved ${saved}`}>{saved === "saved" && <Icon name="check" size={14} />}{saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : "Not saved"}</small>
+        <small className={`saved ${saved}`} role="status"><Icon name="save" size={16} />{saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : "Not saved"}</small>
         <nav aria-label="Matches">
           <button aria-pressed={!match} onClick={() => selectMatch(null)}>Whole day</button>
           {project.matches.map((m) => (

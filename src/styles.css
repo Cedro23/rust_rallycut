@@ -54,8 +54,9 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: #14171b; border:
 .editor { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 340px; }
 header { grid-column: 1 / -1; position: relative; display: flex; gap: 6px; align-items: center; height: 54px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .project { font-size: 15px; white-space: nowrap; }
-.saved { display: flex; align-items: center; gap: 4px; min-width: 62px; white-space: nowrap; }
-.saved.failed { color: var(--warn); }
+.saved { display: flex; align-items: center; gap: 5px; min-width: 86px; margin: 0 8px 0 6px; font-size: 13px; line-height: 20px; padding-top: 1px; white-space: nowrap; color: #6fcf8e; transition: color .2s; }
+.saved.saving { color: var(--dim); }
+.saved.failed { color: var(--warn); font-weight: 600; }
 nav { display: flex; gap: 2px; margin-left: 12px; overflow-x: auto; scrollbar-width: none; min-width: 90px; }
 nav button { min-height: 36px; padding: 0 12px; border: 0; background: none; color: #b4bcc7; }
 nav button[aria-pressed="true"] { background: #39414d; color: #fff; font-weight: 600; }

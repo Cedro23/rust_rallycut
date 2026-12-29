@@ -2,6 +2,7 @@ import { useRef, type ButtonHTMLAttributes } from "react";
 
 const PATHS = {
   back: "M15 5l-7 7 7 7",
+  save: "M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1zM8.5 4v5h6V4M8 20v-6h8v6",
   check: "M5 12.5l4.5 4.5L19 7.5",
   settings: "M4 7h8.8M17.2 7H20M4 17h2.8M11.2 17H20M15 4.8a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4M9 14.8a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4",
   plus: "M12 5v14M5 12h14",
