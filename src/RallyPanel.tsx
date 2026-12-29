@@ -5,11 +5,13 @@ import { scores, show } from "./score";
 import type { Match, Rally, Side } from "./types";
 
 /** What can be done with the selected rally. */
-export function RallyTools({ match, rally, run, onSide }: {
+export function RallyTools({ match, rally, run, onSide, onScore }: {
   match: Match;
   rally: Rally;
   run: (key: string) => () => void;
   onSide: (s: Side) => void;
+  /** Score before this rally, near side first. */
+  onScore: (s: [number, number]) => void;
 }) {
   const set = setOf(match, rally.serve);
   const number = match.rallies.filter((r) => setOf(match, r.serve) === set && r.serve <= rally.serve).length;
@@ -40,6 +42,18 @@ export function RallyTools({ match, rally, run, onSide }: {
         </div>
         <label className="check"><input type="checkbox" checked={!!rally.noPoint} onChange={(e) => { run("r")(); e.target.blur(); }} /> No point</label>
       </div>
+      {number === 1 && (
+        <div className="row before" role="group" aria-label="Score before this rally">
+          <span className="hint" title="Only needed if the start of the set wasn't filmed.">Score before</span>
+          {(["Near", "Far"] as const).map((side, i) => (
+            <label key={side}>{side}<input type="number" min={0} max={40} value={rally.scoreBefore?.[i] ?? 0} onChange={(e) => {
+              const v: [number, number] = [...(rally.scoreBefore ?? [0, 0])];
+              v[i] = Math.min(40, Math.max(0, Math.floor(+e.target.value) || 0));
+              onScore(v);
+            }} /></label>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

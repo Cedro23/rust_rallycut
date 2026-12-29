@@ -97,7 +97,7 @@ function scoreSet(rallies: Rally[], index: number, start: Points): SetScore {
     const next = rallies[rallies.indexOf(missing) + 1];
     problem = { text: "Some serving sides are missing, so the score can't be worked out.", select: next.id };
   } else if (index < 2 && short > 0) {
-    problem = { text: `Stops at ${show(known)} before the last rally, so ${short === 1 ? "a point is" : `at least ${short} points are`} missing.` };
+    problem = { text: `Stops at ${show(known)} before the last rally, so ${short === 1 ? "a point is" : `at least ${short} points are`} missing.${rallies[0].scoreBefore ? "" : " If the start of the set wasn't filmed, set the score on its first rally."}` };
   } else {
     problem = { text: `${show(known)} before the last rally can't end a set. A rally is missing or extra, or a serving side is wrong.` };
   }
@@ -107,11 +107,10 @@ function scoreSet(rallies: Rally[], index: number, start: Points): SetScore {
 /** One entry per set; null for a set without rallies. */
 export function scores(m: Match): (SetScore | null)[] {
   const sets = Array.from({ length: m.setStarts.length + 1 }, (_, i) => m.rallies.filter((r) => setOf(m, r.serve) === i + 1));
-  const start: Points = m.startScore ?? [0, 0];
-  const list = sets.map((rallies, i) => (rallies.length ? scoreSet(rallies, i, i ? [0, 0] : start) : null));
+  const list = sets.map((rallies, i) => (rallies.length ? scoreSet(rallies, i, rallies[0].scoreBefore ?? [0, 0]) : null));
   // The team that received first in set 1 serves first in set 2, and the teams have changed sides.
   const [a, b] = [sets[0]?.[0]?.serving, sets[1]?.[0]?.serving];
-  if (a && b && a !== b && !start[0] && !start[1] && list[1] && !list[1].problem) {
+  if (a && b && a !== b && !sets[0][0].scoreBefore && !sets[1][0].scoreBefore && list[1] && !list[1].problem) {
     list[1].problem = { text: `Sets 1 and 2 should start with a serve from the same side. The first rally of one of them may be missing.` };
   }
   return list;

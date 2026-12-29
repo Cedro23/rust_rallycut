@@ -46,7 +46,7 @@ export const removeRally = (m: Match, id: string): Match => ({ ...m, rallies: m.
 export function split(m: Match, t: number): { match: Match; id: string } {
   const r = rallyAt(m, t);
   if (!r || t - r.serve < MIN_RALLY || r.dead - t < MIN_RALLY) throw new Error("Put the playhead inside a rally to split it.");
-  const second: Rally = { ...r, id: newId(), serve: t, serving: null };
+  const second: Rally = { ...r, id: newId(), serve: t, serving: null, scoreBefore: null };
   const first = patch(m, r.id, { dead: t });
   return { match: { ...first, rallies: [...first.rallies, second].sort(byServe) }, id: second.id };
 }
@@ -64,11 +64,13 @@ export function cycleServing(m: Match, id: string): Match {
   return patch(m, id, { serving: order[(order.indexOf(get(m, id).r.serving) + 1) % 3] });
 }
 
+export const setScoreBefore = (m: Match, id: string, score: [number, number]) => patch(m, id, { scoreBefore: score[0] || score[1] ? score : null });
 export const toggleNoPoint = (m: Match, id: string) => patch(m, id, { noPoint: !get(m, id).r.noPoint });
 
 /** Swaps in detected rallies. Set starts follow the nearest new serve, so sets stay where they were. */
 export function useDetected(m: Match, rallies: Rally[]): Match {
-  const list = rallies.map((r) => ({ ...r, id: newId() })).sort(byServe);
+  // A score entered by hand stays with its rally.
+  const list = rallies.map((r) => ({ ...r, id: newId(), scoreBefore: m.rallies.find((x) => x.scoreBefore && r.serve < x.dead && r.dead > x.serve)?.scoreBefore ?? null })).sort(byServe);
   const snap = (t: number) => {
     const near = [...list].sort((a, b) => Math.abs(a.serve - t) - Math.abs(b.serve - t))[0];
     return near && Math.abs(near.serve - t) < 5 ? near.serve : t;

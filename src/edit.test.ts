@@ -101,3 +101,12 @@ it("finds the file for a time of day", () => {
   expect(e.locate(project(), 100)).toEqual({ index: 1, local: 40, offset: 60 });
   expect(e.clock(3725.55, true)).toBe("1:02:05.5");
 });
+
+it("keeps a score entered by hand when the rallies are replaced, and only on the first half of a split", () => {
+  const m = withRallies([5, 15], [30, 40]);
+  const s = e.setScoreBefore(m, m.rallies[0].id, [2, 1]);
+  const found = [{ ...m.rallies[0], serve: 6 }, m.rallies[1]];
+  expect(e.useDetected(s, found).rallies.map((r) => r.scoreBefore)).toEqual([[2, 1], null]);
+  expect(e.split(s, 10).match.rallies.map((r) => r.scoreBefore ?? null)).toEqual([[2, 1], null, null]);
+  expect(e.setScoreBefore(s, m.rallies[0].id, [0, 0]).rallies[0].scoreBefore).toBeNull();
+});

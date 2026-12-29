@@ -3,14 +3,15 @@ import { isFinal, scores } from "./score";
 import type { Match, Side } from "./types";
 
 /** One letter per serve: N, F, ? unknown; x after it: no point. "|" starts a set. */
-function match(text: string, startScore: [number, number] | null = null): Match {
-  const m: Match = { id: "m", name: "", teamA: "", teamB: "", start: 0, end: 9999, setStarts: [], rallies: [], courts: [], startScore };
+function match(text: string, before: Record<number, [number, number]> = {}): Match {
+  const m: Match = { id: "m", name: "", teamA: "", teamB: "", start: 0, end: 9999, setStarts: [], rallies: [], courts: [] };
   for (const c of text) {
     const t = 10 + m.rallies.length * 20;
     if (c === "|") m.setStarts.push(t);
     else if (c === "x") m.rallies.at(-1)!.noPoint = true;
     else m.rallies.push({ id: `${m.rallies.length}`, serve: t, dead: t + 5, serving: ({ N: "near", F: "far" } as Record<string, Side>)[c] ?? null, origin: "auto", confidence: 1, flagged: false });
   }
+  for (const [i, s] of Object.entries(before)) m.rallies[+i].scoreBefore = s;
   return m;
 }
 // Ced's real match.
@@ -40,7 +41,13 @@ it("ignores replays", () => {
 });
 it("accepts a score from before filming started", () => {
   expect(scores(match(SET2.slice(1)))[0]!.problem!.text).toMatch(/a point is missing/);
-  expect(scores(match(SET2.slice(1), [1, 0]))[0]).toMatchObject({ points: [25, 16], final: true });
+  expect(scores(match(SET2.slice(1), { 0: [1, 0] }))[0]).toMatchObject({ points: [25, 16], final: true });
+});
+it("accepts it for a later set too", () => {
+  // The first four rallies went near, near, far, near.
+  const cut = SET2.slice(4);
+  expect(scores(match(`${SET1}|${cut}`))[1]!.final).toBe(false);
+  expect(scores(match(`${SET1}|${cut}`, { 38: [3, 1] }))[1]).toMatchObject({ points: [25, 16], final: true, problem: null });
 });
 it("finds a forgotten set start by the break between the sets", () => {
   const m = match(SET1.replaceAll("?", "F") + SET2);

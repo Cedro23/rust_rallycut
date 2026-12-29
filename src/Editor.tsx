@@ -437,7 +437,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
             onDelete={() => { commit({ ...project, matches: project.matches.filter((m) => m.id !== match.id) }); selectMatch(null); setNote(`${match.name || "The match"} was deleted. Undo brings it back.`); }} />
         ) : match.rallies.length ? (
           <>
-            {rally ? <RallyTools match={match} rally={rally} run={run} onSide={setSide} /> : <p className="hint tools">Select a rally to change it, or press ↓ for the next one.</p>}
+            {rally ? <RallyTools match={match} rally={rally} run={run} onSide={setSide} onScore={(score) => setMatch(edit.setScoreBefore(match, rally.id, score))} /> : <p className="hint tools">Select a rally to change it, or press ↓ for the next one.</p>}
             <RallyList match={match} selected={rallyId} onlyFlagged={onlyFlagged} onOnlyFlagged={setOnlyFlagged} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} onStartSet={startSet} />
           </>
         ) : (

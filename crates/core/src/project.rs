@@ -50,9 +50,6 @@ pub struct Match {
     pub end: f64,
     /// Where sets 2, 3, ... begin. Set 1 begins with the match.
     pub set_starts: Vec<f64>,
-    /// Points already played when the video starts, near side first.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start_score: Option<[u32; 2]>,
     pub rallies: Vec<Rally>,
     pub courts: Vec<Court>,
 }
@@ -85,6 +82,10 @@ pub struct Rally {
     /// Replayed, or for another reason nobody scored.
     #[serde(default)]
     pub no_point: bool,
+    /// On the first rally of a set whose beginning wasn't filmed: the score
+    /// before this rally, near side first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score_before: Option<[u32; 2]>,
 }
 
 /// Court corners, valid from a given time until the next setup.

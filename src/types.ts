@@ -22,6 +22,8 @@ export interface Rally {
   flagged: boolean;
   /** Replayed, or nobody scored. Missing in projects from version 0.1. */
   noPoint?: boolean;
+  /** On the first rally of a set whose beginning wasn't filmed: the score before it, near side first. */
+  scoreBefore?: [number, number] | null;
 }
 export type Corners = [number, number][];
 export interface Court {
@@ -36,8 +38,6 @@ export interface Match {
   start: number;
   end: number;
   setStarts: number[];
-  /** Points already played when the video starts, near side first. */
-  startScore?: [number, number] | null;
   rallies: Rally[];
   courts: Court[];
 }
