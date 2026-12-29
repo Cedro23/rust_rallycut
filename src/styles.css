@@ -132,3 +132,4 @@ td .link, .notice .link { margin-right: 10px; }
 .rally-row[aria-pressed="true"] { background: #4a3d1c; border-color: var(--accent); font-weight: 600; }
 .share { flex-wrap: nowrap; }
 .share small { overflow-wrap: anywhere; }
+.update { position: fixed; right: 14px; bottom: 14px; z-index: 6; display: grid; gap: 8px; max-width: 340px; padding: 12px 14px; background: var(--raised); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 30px #0008; }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, message, pick } from "./api";
 import { CORNER_NAMES, CourtEditor, CourtLines } from "./Court";
 import { DetectDialog } from "./DetectDialog";
@@ -27,7 +27,7 @@ const readSound = (): { volume: number; muted: boolean } => {
 };
 const base = (p: string) => p.split(/[\\/]/).pop();
 
-export function Editor({ path, initial, onClose }: { path: string; initial: Project; onClose: () => void }) {
+export function Editor({ path, initial, saveRef, onClose }: { path: string; initial: Project; saveRef: RefObject<() => Promise<void>>; onClose: () => void }) {
   const [history, setHistory] = useState({ past: [] as Project[], now: initial, future: [] as Project[] });
   const project = history.now;
   const [matchId, setMatchId] = useState<string | null>(initial.matches[0]?.id ?? null);
@@ -108,6 +108,13 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
     });
     return writing.current;
   }, [path]);
+  useEffect(() => {
+    saveRef.current = async () => {
+      await save();
+      if (written.current !== latest.current) throw new Error("The project couldn't be saved.");
+    };
+    return () => { saveRef.current = async () => {}; };
+  }, [save, saveRef]);
   useEffect(() => {
     if (project === written.current) return;
     setSaved("saving");

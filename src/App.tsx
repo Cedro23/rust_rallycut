@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, message, pick } from "./api";
 import { Editor } from "./Editor";
+import { Updater } from "./Updater";
 import type { Project } from "./types";
 
 const RECENT = "rallycut.recent";
@@ -17,6 +18,8 @@ export function App() {
   const [doc, setDoc] = useState<{ path: string; project: Project } | null>(null);
   const [error, setError] = useState("");
   const [ffmpeg, setFfmpeg] = useState(true);
+  // Lets an update wait until the open project is safely on disk.
+  const save = useRef(async () => {});
   const [recent, setRecent] = useState(readRecent);
 
   useEffect(() => {
@@ -53,7 +56,15 @@ export function App() {
     }
   };
 
-  if (doc) return <Editor key={doc.path} path={doc.path} initial={doc.project} onClose={() => setDoc(null)} />;
+  const updater = <Updater beforeInstall={() => save.current()} />;
+  if (doc) {
+    return (
+      <>
+        <Editor key={doc.path} path={doc.path} initial={doc.project} saveRef={save} onClose={() => setDoc(null)} />
+        {updater}
+      </>
+    );
+  }
   return (
     <main className="start">
       <h1>RallyCut</h1>
@@ -79,6 +90,7 @@ export function App() {
           ))}
         </section>
       )}
+      {updater}
     </main>
   );
 }

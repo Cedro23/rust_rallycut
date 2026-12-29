@@ -3,25 +3,23 @@
 Turns a day of volleyball footage into one video per match, with only the rallies.
 Everything runs on your computer, without any online service. It finds the rallies by itself.
 
-## Run it on Windows
+## Install it on Windows
 
-Install these once:
+1. Install FFmpeg: `winget install Gyan.FFmpeg`
+2. Download the installer (`.exe`) from the [latest release](https://github.com/Cedro23/rust_rallycut/releases/latest) and run it. Windows may warn about an unknown publisher, because the app has no paid certificate.
 
-1. FFmpeg: `winget install Gyan.FFmpeg`
-2. Node.js 22: `winget install OpenJS.NodeJS.LTS`
-3. Rust: `winget install Rustlang.Rustup`
-4. Visual Studio Build Tools with "Desktop development with C++"
+RallyCut offers new versions by itself when it starts.
 
-Then open a new terminal in this folder:
+## Work on the code
+
+You need Node.js 22, Rust, and the Visual Studio Build Tools with "Desktop development with C++". Then:
 
 ```
 npm ci
-npm run tauri build
+npm run tauri dev
 ```
 
-The installer is written to `target\release\bundle\nsis`. While changing the code, use `npm run tauri dev` instead.
-
-To skip the tools, push this folder to a GitHub repository: the included workflow builds the installer. You still need FFmpeg.
+To publish a version, change the version number in `package.json`, `src-tauri/tauri.conf.json` and `Cargo.toml`, and push to `main`. GitHub builds, signs and publishes it.
 
 ## Use it
 
