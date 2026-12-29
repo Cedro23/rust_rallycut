@@ -717,6 +717,8 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
             }
         }
     }
+    // Past the side lines, where the next court is.
+    let beside = |p: V3| !(-1.0..11.0).contains(&p[0]);
     // The ball is often lost behind the net at a far serve. When everyone was
     // waiting, the first flight that follows is taken as a serve anyway.
     for r in cues.ready.iter().filter(|r| cues.sure(r) || cues.amid_play(r)) {
@@ -725,7 +727,7 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
             continue;
         }
         let after = |f: &Flight| (-2.2..4.0).contains(&(f.t0 - r.to));
-        if let Some(i) = play.iter().position(|f| after(f) && f.score > 0.45 && !service_toss(around(f, 4.0), f, camera(f.t0).focal)) {
+        if let Some(i) = play.iter().position(|f| after(f) && f.score > 0.45 && !beside(f.a) && !service_toss(around(f, 4.0), f, camera(f.t0).focal)) {
             // They start moving about when the ball is hit.
             serves[i] = Serve { score: 0.3, toss: 0.0, back: (play[i].t0 - (r.to - 0.3)).max(0.0), far: play[i].a[1] > NET };
             is_toss[i] = false;
@@ -768,7 +770,6 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
                 continue;
             }
             // A glimpse after a pause is often a ball on the next court.
-            let beside = |p: V3| !(-1.0..11.0).contains(&p[0]);
             if gap > 0.8 && g.length() < TAIL && (beside(g.a) || beside(g.b)) {
                 continue;
             }

@@ -158,14 +158,17 @@ pub fn ready<'a>(frames: &[Vec<Person>], aspect: f64, camera: &dyn Fn(f64) -> &'
 /// ours fits the moments when our teams are waiting.
 pub fn ours(all: &[Whistle], ready: &[Ready]) -> Vec<Whistle> {
     let before = |w: &Whistle, r: &Ready| WHISTLE_BEFORE.contains(&(r.to - w.from));
+    // Short waits also happen between rallies, so only the firm ones have to have a whistle.
+    let firm: Vec<&Ready> = ready.iter().filter(|r| r.firm).collect();
     let mut best: (f64, Vec<Whistle>) = (0.0, vec![]);
     for seed in all.iter().filter(|w| ready.iter().any(|r| before(w, r))) {
         for quieter in [2.0, 4.0, 6.0] {
             let like: Vec<Whistle> = all.iter().filter(|w| (w.pitch - seed.pitch).abs() < 130.0 && w.level > seed.level - quieter && w.level < seed.level + 8.0).copied().collect();
             let served = ready.iter().filter(|r| like.iter().any(|w| before(w, r))).count() as f64;
             let other = like.iter().filter(|w| !ready.iter().any(|r| before(w, r))).count() as f64;
+            let firm_served = firm.iter().filter(|r| like.iter().any(|w| before(w, r))).count() as f64;
             let value = served - 0.7 * other;
-            if value > best.0 && served >= 5.0 && served >= 0.6 * ready.len() as f64 {
+            if value > best.0 && served >= 5.0 && firm_served >= 0.5 * firm.len() as f64 {
                 best = (value, like);
             }
         }
@@ -271,5 +274,15 @@ mod tests {
         assert!(c.amid_play(&c.ready[1]));
         // Nothing sure comes after this one.
         assert!(!c.amid_play(&c.ready[3]));
+    }
+
+    #[test]
+    fn short_waits_between_rallies_dont_hide_the_whistle() {
+        let wait = |to: f64, firm: bool| Ready { from: to - if firm { 5.0 } else { 1.5 }, to, firm };
+        let mut ready: Vec<Ready> = (1..11).map(|i| wait(i as f64 * 20.0, true)).collect();
+        // Seven whistles for ten serves, and many short waits without one.
+        let all: Vec<Whistle> = ready[..7].iter().map(|r| Whistle { from: r.to - 3.0, to: r.to - 2.0, pitch: 2750.0, level: -20.0 }).collect();
+        ready.extend((1..11).map(|i| wait(i as f64 * 20.0 + 9.0, false)));
+        assert_eq!(ours(&all, &ready).len(), 7);
     }
 }
