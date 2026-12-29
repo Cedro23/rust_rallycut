@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { board, cardAt, nearTeamAt, nearTeams } from "./board";
-import { setEndsChange, swapEnds } from "./edit";
+import { setEndsChange, setTieBreak, swapEnds } from "./edit";
 import { endings } from "./events";
 import { scores } from "./score";
 import type { Match, Side } from "./types";
@@ -110,4 +110,45 @@ it("lets the change of ends be set by hand, or left out", () => {
   expect(scores(setEndsChange(m, set3[7].serve))[1]!.changed).toBeNull();
   // Before 8 nothing has changed yet.
   expect(scores(match(`${SET2}|${SET2}|NNFFNF`))[2]!.changed).toBeNull();
+});
+
+it("recognises a tie-break after sets that don't add up, or when it's marked", () => {
+  const T = "NNNNNNNNFFFFFFF";
+  // A rally of set 1 is missing, so nobody knows it's 1-1.
+  const m = match(`${SET2.slice(3)}|${SET2}|${T}`);
+  expect(scores(m)[0]!.final).toBe(false);
+  const first = m.rallies.length - T.length;
+  expect(scores(m)[2]).toMatchObject({ tieBreak: true, points: [15, 0], changed: m.rallies[first + 8].id });
+  const off = setTieBreak(m, 0);
+  expect(scores(off)[2]).toMatchObject({ tieBreak: false, changed: null });
+  // Only the tie-break was filmed after set 1, so it has to be marked.
+  const two = match(`${SET2}|${T}`);
+  expect(scores(two)[1]!.tieBreak).toBe(false);
+  const marked = setTieBreak(two, two.rallies[two.rallies.length - 1].serve);
+  expect(scores(marked)[1]).toMatchObject({ tieBreak: true, points: [15, 0] });
+  expect(scores(marked)[0]).toEqual(scores(two)[0]);
+  expect(nearTeamAt(marked, marked.rallies[marked.rallies.length - 1])).toBe(1 - nearTeams(marked)[1]!);
+});
+it("still changes ends in a tie-break with a missing serving side", () => {
+  const m = match(`${SET2}|${SET2}|NNNNNNNNFFFFFFF`);
+  const set3 = m.rallies.slice(-15);
+  set3[3].serving = null;
+  set3.slice(8).forEach((r) => { r.serve += 25; r.dead += 25; });
+  expect(scores(m)[2]!.changed).toBe(set3[8].id);
+});
+
+it("finds the change of ends with a rally missing or too many before it", () => {
+  for (const [set, at] of [["NNNNNNNFFFFFFF", 7], ["NNNNNFNNNNFFFFFFF", 10]] as const) {
+    const m = match(`${SET2}|${SET2}|${set}`);
+    const set3 = m.rallies.slice(-set.length);
+    set3.slice(at).forEach((r) => { r.serve += 25; r.dead += 25; });
+    expect(scores(m)[2]!.changed).toBe(set3[at].id);
+  }
+});
+it("keeps a change of ends set by hand when the times of a rally move", () => {
+  const m = match(`${SET2}|${SET2}|NNNNNNNNFFFFFFF`);
+  const rally = m.rallies.at(-7)!;
+  const set = setEndsChange(m, rally.serve);
+  rally.serve -= 0.8;
+  expect(scores(set)[2]!.changed).toBe(rally.id);
 });

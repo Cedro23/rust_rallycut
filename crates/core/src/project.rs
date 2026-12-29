@@ -65,6 +65,9 @@ pub struct Match {
     /// ends after every set, but sides are drawn again for a deciding one.
     #[serde(default)]
     pub swapped_sets: Vec<usize>,
+    /// A time in the set marked as a tie-break by hand. 0 if there is none.
+    #[serde(default)]
+    pub tie_break_at: Option<f64>,
     /// When the teams changed ends in the deciding set, if it was set by hand. 0 if they didn't.
     #[serde(default)]
     pub ends_change_at: Option<f64>,

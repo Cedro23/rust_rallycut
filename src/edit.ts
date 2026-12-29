@@ -71,6 +71,8 @@ export const swapEnds = (m: Match, set: number): Match => {
   return { ...m, swappedSets: now.includes(set) ? now.filter((n) => n !== set) : [...now, set] };
 };
 /** When the teams changed ends in the deciding set: a time, 0 for not at all, or null to work it out. */
+/** Marks the set of a rally as the tie-break: a time in it, 0 for no tie-break, or null to work it out. */
+export const setTieBreak = (m: Match, at: number | null): Match => ({ ...m, tieBreakAt: at, endsChangeAt: null });
 export const setEndsChange = (m: Match, at: number | null): Match => ({ ...m, endsChangeAt: at });
 export const toggleNoPoint = (m: Match, id: string) => patch(m, id, { noPoint: !get(m, id).r.noPoint });
 
@@ -82,7 +84,7 @@ export function useDetected(m: Match, rallies: Rally[]): Match {
     const near = [...list].sort((a, b) => Math.abs(a.serve - t) - Math.abs(b.serve - t))[0];
     return near && Math.abs(near.serve - t) < 5 ? near.serve : t;
   };
-  return { ...m, rallies: list, ...(m.endsChangeAt && { endsChangeAt: snap(m.endsChangeAt) }), setStarts: [...new Set(m.setStarts.map(snap))].sort((a, b) => a - b) };
+  return { ...m, rallies: list, ...(m.tieBreakAt && { tieBreakAt: snap(m.tieBreakAt) }), ...(m.endsChangeAt && { endsChangeAt: snap(m.endsChangeAt) }), setStarts: [...new Set(m.setStarts.map(snap))].sort((a, b) => a - b) };
 }
 
 /** Detected rallies in places where the match has none yet. */

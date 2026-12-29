@@ -81,7 +81,7 @@ export function RallyTools({ match, rally, run, onSide, onScore, onHow }: {
 
 export type Show = "all" | "flagged" | "suggested";
 
-export const RallyList = memo(function RallyList({ match, selected, showing, onShow, onConfirmAll, onSelect, onGo, onRemoveSet, onStartSet, onSwapEnds, onEndsChange, waiting }: {
+export const RallyList = memo(function RallyList({ match, selected, showing, onShow, onConfirmAll, onSelect, onGo, onRemoveSet, onStartSet, onSwapEnds, onEndsChange, onTieBreak, waiting }: {
   match: Match;
   selected: string | null;
   showing: Show;
@@ -94,6 +94,8 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
   onStartSet: (t: number) => void;
   /** Puts the teams on the other ends in this set. */
   onSwapEnds: (set: number) => void;
+  /** Marks a set as the tie-break: a time in it, 0 for none. */
+  onTieBreak: (at: number) => void;
   /** When the teams changed ends in the deciding set: a time, 0 for never, null to work it out. */
   onEndsChange: (at: number | null) => void;
   /** Moments the teams were ready to play but no rally was found. */
@@ -144,12 +146,13 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
           const result = score[i]?.final ? byTeam(score[i]!.points, near[i]) : null;
           const changed = rallies.findIndex((r) => r.id === score[i]?.changed);
           const other = endNames(match, near[i] === null ? null : ((1 - near[i]!) as Team));
+          const tie = !!score[i]?.tieBreak;
           const chosen = rallies.findIndex((r) => r.id === selected);
           let before = byTeam(rallies[0]?.scoreBefore ?? [0, 0], near[i]);
           return (
             <section key={i}>
               <header className="set-head">
-                <h3>Set {i + 1}</h3>
+                <h3>Set {i + 1}{tie && <small className="tie" title="To 15 points, with a change of ends at 8. Use the menu of the set to change this.">Tie-break</small>}</h3>
                 {result
                   ? <span className="result" title="Worked out from who serves next. Compare it with the real score: a missing point of the losing team can't be noticed.">
                       <span className={result[0] > result[1] ? "won" : ""}>{teams[0]} <b>{result[0]}</b></span>–<span className={result[1] > result[0] ? "won" : ""}><b>{result[1]}</b> {teams[1]}</span>
@@ -160,9 +163,10 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
                   <div className="set-menu">
                     <p>{rallies.length} rallies. {ends.near} is near, {ends.far} is far{changed > 0 && ` until rally ${changed}, then they change`}.</p>
                     <button disabled={near[i] === null} onClick={() => { setMenu(null); onSwapEnds(i + 1); }}>Swap the ends of the teams</button>
-                    {i >= 2 && chosen > 0 && chosen !== changed && <button onClick={() => { setMenu(null); onEndsChange(rallies[chosen].serve); }}>Ends changed before rally {chosen + 1}</button>}
-                    {i >= 2 && changed > 0 && <button onClick={() => { setMenu(null); onEndsChange(0); }}>They never changed ends</button>}
-                    {i >= 2 && match.endsChangeAt != null && <button onClick={() => { setMenu(null); onEndsChange(null); }}>Work out the change again</button>}
+                    {rallies.length > 0 && <button onClick={() => { setMenu(null); onTieBreak(tie ? 0 : rallies[0].serve); }}>{tie ? "This isn't a tie-break" : "This is a tie-break (to 15)"}</button>}
+                    {tie && chosen > 0 && chosen !== changed && <button onClick={() => { setMenu(null); onEndsChange(rallies[chosen].serve); }}>Ends changed before rally {chosen + 1}</button>}
+                    {tie && changed > 0 && <button onClick={() => { setMenu(null); onEndsChange(0); }}>They never changed ends</button>}
+                    {tie && match.endsChangeAt != null && <button onClick={() => { setMenu(null); onEndsChange(null); }}>Work out the change again</button>}
                     {i > 0 && <button onClick={() => { setMenu(null); onRemoveSet(i - 1); }}>Join to set {i}</button>}
                   </div>
                 )}

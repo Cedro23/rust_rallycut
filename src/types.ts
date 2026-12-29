@@ -44,6 +44,8 @@ export interface Match {
   setStarts: number[];
   /** Sets (1, 2, ...) where the teams are on the other ends than worked out. */
   swappedSets?: number[];
+  /** A time in the set marked as a tie-break by hand. 0 if there is none, null to work it out. */
+  tieBreakAt?: number | null;
   /** When the teams changed ends in the deciding set, if it was set by hand. 0 if they didn't. */
   endsChangeAt?: number | null;
   rallies: Rally[];
