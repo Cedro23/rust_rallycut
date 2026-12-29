@@ -7,6 +7,7 @@ import { ExportDialog } from "./ExportDialog";
 import { Player, type PlayerHandle } from "./Player";
 import { Dialog } from "./Dialog";
 import { Icon, IconButton, type IconName } from "./Icons";
+import { ServeCue } from "./ServeCue";
 import { Sight } from "./Sight";
 import { MatchRange, MatchSettings } from "./MatchSettings";
 import { RallyList, RallyTools } from "./RallyPanel";
@@ -368,6 +369,9 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
           )}
           {!court && !playing && activeCourt && !(sight && hereReady) && (
             <svg className="court" viewBox="0 0 1 1" preserveAspectRatio="none"><CourtLines corners={activeCourt.corners} /></svg>
+          )}
+          {!court && hereReady && match && rally && time >= rally.serve - project.margins.before - 0.05 && time <= rally.dead + project.margins.after && (
+            <ServeCue match={match} rally={rally} time={time} onSide={setSide} />
           )}
           {!hereReady && (
             <div className="empty">

@@ -36,7 +36,7 @@ export function RallyTools({ match, rally, run, onSide, onScore }: {
           <span className="hint">Serve</span>
           <span className="segmented">
             {(["near", "far"] as const).map((s) => (
-              <button key={s} aria-pressed={rally.serving === s} onClick={() => onSide(s)}>{s === "near" ? "Near" : "Far"}</button>
+              <button key={s} className={s} aria-pressed={rally.serving === s} onClick={() => onSide(s)}>{s === "near" ? "Near" : "Far"}</button>
             ))}
           </span>
         </div>
@@ -110,7 +110,7 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
                     <span>{n + 1}</span>
                     <span>{clock(r.serve - match.start)}</span>
                     <span>{(r.dead - r.serve).toFixed(1)} s</span>
-                    <span>{r.noPoint ? "No point" : r.serving === "near" ? "Near" : r.serving === "far" ? "Far" : ""}</span>
+                    <span className={r.noPoint ? "" : `side ${r.serving ?? ""}`}>{r.noPoint ? "No point" : r.serving === "near" ? "Near" : r.serving === "far" ? "Far" : ""}</span>
                     <span>{score[i]?.after.has(r.id) ? show(score[i]!.after.get(r.id)!) : ""}</span>
                     <span className="flag">{r.flagged && <><Icon name="flag" size={16} /><span className="sr">To check</span></>}</span>
                   </button>

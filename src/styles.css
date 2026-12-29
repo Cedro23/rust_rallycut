@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
   --bg: #171a1f; --panel: #1f232a; --raised: #2b313a; --line: #363d48;
-  --text: #e8eaed; --dim: #a3abb7; --accent: #f2b632; --on-accent: #201800; --blue: #5aa9e6; --warn: #ff9a76;
+  --text: #e8eaed; --dim: #a3abb7; --accent: #f2b632; --on-accent: #201800; --blue: #5aa9e6; --warn: #ff9a76; --near: #ff9d4d; --far: #62b6ff;
   font: 14px/1.4 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -132,6 +132,23 @@ aside h2 { font-size: 16px; color: var(--text); }
 .sight-panel .layer-spots i { border-color: #ff7ad9; }
 .sight-panel .layer-path i { border-color: #4fe3d0; }
 .sight-panel .layer-serve i { border-color: #7ee08f; }
+.court .half { stroke: none; }
+.court .half.near { fill: var(--near); }
+.court .half.far { fill: var(--far); }
+.cue-floor { opacity: .3; transition: opacity .5s; }
+.cue-floor.gone { opacity: 0; }
+.serve-cue { position: absolute; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 16px; border: 0; border-radius: 18px; font-size: 16px; font-weight: 700; color: #10151b; box-shadow: 0 2px 12px #0009; white-space: nowrap; }
+.serve-cue.near { bottom: 12px; background: var(--near); }
+.serve-cue.far { top: 12px; background: var(--far); }
+.serve-cue:hover { filter: brightness(1.1); }
+.serve-cue.unknown { bottom: 12px; padding: 0 6px 0 16px; background: #171a1fe8; color: var(--text); font-size: 14px; }
+.serve-cue.unknown button { min-height: 28px; padding: 0 12px; border: 0; border-radius: 14px; font-weight: 700; color: #10151b; }
+.serve-cue.unknown .near { background: var(--near); }
+.serve-cue.unknown .far { background: var(--far); }
+.rally-row .side.near { color: var(--near) !important; }
+.rally-row .side.far { color: var(--far) !important; }
+.segmented .near[aria-pressed="true"] { background: var(--near); color: #10151b; }
+.segmented .far[aria-pressed="true"] { background: var(--far); color: #10151b; }
 .lens { position: fixed; z-index: 30; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 4px 18px #000a; pointer-events: none; opacity: 0; transition: opacity .12s; }
 .lens.visible { opacity: 1; }
 .court line.corner { stroke-width: 14px; stroke-linecap: round; opacity: 1; cursor: grab; }

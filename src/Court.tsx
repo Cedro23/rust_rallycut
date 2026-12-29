@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import type { Corners } from "./types";
+import type { Corners, Side } from "./types";
 
 export const CORNER_NAMES = ["near left", "near right", "far right", "far left"];
 
@@ -30,6 +30,13 @@ export function CourtLines({ corners }: { corners: Corners }) {
     const [a, b] = [map(u1, v1), map(u2, v2)];
     return <line key={i} className={cls} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />;
   });
+}
+
+/** The half of the court of one team. */
+export function HalfCourt({ corners, side }: { corners: Corners; side: Side }) {
+  const map = perspective(corners);
+  const [a, b] = side === "near" ? [0, 0.5] : [0.5, 1];
+  return <polygon className={`half ${side}`} points={([[0, a], [1, a], [1, b], [0, b]] as const).map(([u, v]) => map(u, v).join(",")).join(" ")} />;
 }
 
 const LENS = 190;
