@@ -104,7 +104,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
       {busy ? (
         <>
           <div className="body">
-            <p>{job.status === "queued" ? "Waiting for the previews to finish." : "Following the ball through the match."}</p>
+            <p>{job.status === "queued" ? "Waiting for the previews to finish." : "Following the ball, the players and the whistle."}</p>
             <div className="stack">
               <progress value={job.progress} aria-label="Progress" />
               <small className="ends"><span>{Math.floor(job.progress * 100)}%</span><span>{left === null ? "" : left < 1 ? "Less than a minute left" : `About ${Math.round(left)} min left`}</span></small>
@@ -152,6 +152,12 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
                   <input type="range" min={0.3} max={1.6} step={0.05} value={1.9 - threshold} onChange={(e) => setThreshold(1.9 - +e.target.value)} />
                   <small className="ends"><span>Fewer false rallies</span><span>Fewer missed rallies</span></small>
                 </label>
+                {!result.cues && (
+                  <p className="notice">This match was searched before RallyCut looked at players and whistles. They help to find serves where the ball is hidden. <button className="link" onClick={start}>Look for them now</button></p>
+                )}
+                {result.waiting.length > 0 && (
+                  <p className="notice">The teams were ready but no rally was found here, so have a look: {result.waiting.slice(0, 30).map(go)}</p>
+                )}
                 {result.cameraMoved.length > 0 && (
                   <p className="notice">The camera seems to have moved around {result.cameraMoved.map(go)}. Go there and adjust the court, or rallies after that may be wrong.</p>
                 )}
@@ -190,7 +196,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
                     </table>
                   </>
                 ) : <p>Once this match has rallies that you've checked, this page shows how well the search did.</p>}
-                <p className="hint" role="status">{savedTo ? <>Report saved: <button className="link path" title="Show it in the file explorer" onClick={() => showInFolder(savedTo).catch(() => setError("Couldn't open the folder. The report may have been moved."))}>{savedTo}</button></> : shared || "Share the report to help improve the search. It has times, names and ball positions, no video."}</p>
+                <p className="hint" role="status">{savedTo ? <>Report saved: <button className="link path" title="Show it in the file explorer" onClick={() => showInFolder(savedTo).catch(() => setError("Couldn't open the folder. The report may have been moved."))}>{savedTo}</button></> : shared || "Share the report to help improve the search. It has times, names, and ball and player positions, but no video or sound."}</p>
                 {error && <p className="notice" role="alert">{error}</p>}
               </div>
               <footer><button onClick={copy}>Copy results</button><button className="primary" onClick={saveReport}>Save report</button></footer>

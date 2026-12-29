@@ -76,6 +76,10 @@ export interface Detected {
   rallies: Rally[];
   stats: Stats | null;
   cameraMoved: number[];
+  /** People and whistles were used too. False for matches searched by an older version. */
+  cues: boolean;
+  /** The teams were ready to play, but no rally was found. */
+  waiting: number[];
 }
 /** What the search sees in a short part of a match. Positions are fractions of the picture. */
 export interface SightData {
@@ -89,4 +93,9 @@ export interface SightData {
     toss: boolean;
   }[];
   nets: [number, [number, number][]][];
+  /** Twice a second: time, then left, top, width, height, certainty, and 1 when on our court. */
+  people: [number, [number, number, number, number, number, number][]][];
+  /** When the teams stood waiting, and when the referee whistled: from, to. */
+  ready: [number, number][];
+  whistles: [number, number][];
 }

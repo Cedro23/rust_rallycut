@@ -66,7 +66,7 @@ it("knows which rally is on screen", () => {
 it("describes a result with times from the start of the match", () => {
   const m = { ...withRallies([75, 80]), name: "Match 1", start: 10 };
   const stats = { compared: 1, found: 0, missed: [75], extra: [], startError: 0, endError: 0, worstStart: 0, worstEnd: 0 };
-  const text = e.describe(m, { rallies: [], stats, cameraMoved: [] }, 1, "0");
+  const text = e.describe(m, { rallies: [], stats, cameraMoved: [], cues: false, waiting: [] }, 1, "0");
   expect(text).toContain("Missed: 1:05.0\nNot in the list: none");
 });
 
@@ -109,4 +109,11 @@ it("keeps a score entered by hand when the rallies are replaced, and only on the
   expect(e.useDetected(s, found).rallies.map((r) => r.scoreBefore)).toEqual([[2, 1], null]);
   expect(e.split(s, 10).match.rallies.map((r) => r.scoreBefore ?? null)).toEqual([[2, 1], null, null]);
   expect(e.setScoreBefore(s, m.rallies[0].id, [0, 0]).rallies[0].scoreBefore).toBeNull();
+});
+
+it("points to moments when the teams were ready and nothing is marked", () => {
+  const m = withRallies([10, 20], [60, 70]);
+  const [a, b] = m.rallies.map((r) => r.id);
+  expect(e.openMoments(m, [9, 15, 40, 58, 62, 90, 500])).toEqual(new Map([[b, [40]], ["", [90]]]));
+  expect(e.openMoments(m, [2]).get(a)).toEqual([2]);
 });

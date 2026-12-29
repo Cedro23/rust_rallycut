@@ -8,6 +8,7 @@
 //!
 //! World axes, in metres: x 0..9 across, y 0..18 from the near to the far end
 //! line, z up. The net is at y = 9.
+use crate::cues::Cues;
 use crate::ball::{self, Frame, THUMB_H, THUMB_W};
 use crate::project::{Origin, Rally, Side};
 use serde::Serialize;
@@ -137,6 +138,17 @@ impl Camera {
             l.row(&[r[0], r[2]], -(r[1] * y + r[3]));
         }
         l.solve().map(|[x, z]| (x, z))
+    }
+
+    /// Where on the floor a point of the picture is, in metres: across, and from the near end line.
+    pub fn floor(&self, x: f64, y: f64) -> Option<[f64; 2]> {
+        let mut l = Lsq::<2>::new();
+        for (axis, uv) in [x * W, y * self.height].iter().enumerate() {
+            let r: [f64; 4] = std::array::from_fn(|i| self.m[axis][i] - uv * self.m[2][i]);
+            l.row(&[r[0], r[1]], -r[3]);
+        }
+        let p = l.solve()?;
+        (self.project([p[0], p[1], 0.0]).1 > 0.3).then_some(p)
     }
 
     /// The net in the picture: top left, top right, bottom right, bottom left.
@@ -677,10 +689,12 @@ pub struct Found {
     pub dead: f64,
     pub score: f64,
     pub side: Side,
+    /// Neither waiting players nor a whistle came before it.
+    pub alone: bool,
 }
 
 /// Picks the rallies out of the flights.
-fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f64) -> Vec<Found> {
+fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f64, cues: &Cues) -> Vec<Found> {
     let play: Vec<&Flight> = all.iter().filter(|f| near_court(f.a) && near_court(f.b)).collect();
     // `all` is sorted by time, so only the neighbourhood matters.
     let around = |f: &Flight, before: f64| {
@@ -688,7 +702,7 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
         let hi = all.partition_point(|g| g.t0 <= f.t0);
         &all[lo..hi]
     };
-    let serves: Vec<Serve> = play.iter().map(|f| serve(around(f, 3.0), f, camera(f.t0))).collect();
+    let mut serves: Vec<Serve> = play.iter().map(|f| serve(around(f, 3.0), f, camera(f.t0))).collect();
     let service: Vec<bool> = play.iter().map(|f| service_toss(around(f, 4.0), f, camera(f.t0).focal)).collect();
     // A toss isn't a serve itself, unless it looks more like one than what follows.
     let mut is_toss = service.clone();
@@ -698,6 +712,20 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
             for k in (0..i).rev().take_while(|k| play[*k].t0 > f.t0 - TOSS_WINDOW) {
                 is_toss[k] |= is_before(play[k], f) && same_column(play[k], f, size) && serves[k].score < serves[i].score;
             }
+        }
+    }
+    // The ball is often lost behind the net at a far serve. When everyone was
+    // waiting, the first flight that follows is taken as a serve anyway.
+    for r in &cues.ready {
+        let near = |f: &Flight| (-1.0..2.5).contains(&(f.t0 - r.to));
+        if play.iter().zip(&serves).any(|(f, s)| near(f) && s.score >= 0.25) {
+            continue;
+        }
+        let after = |f: &Flight| (-1.0..4.0).contains(&(f.t0 - r.to));
+        if let Some(i) = play.iter().position(|f| after(f) && f.score > 0.45 && !service_toss(around(f, 4.0), f, camera(f.t0).focal)) {
+            // They start moving about when the ball is hit.
+            serves[i] = Serve { score: 0.3, toss: 0.0, back: (play[i].t0 - (r.to - 0.3)).max(0.0), far: play[i].a[1] > NET };
+            is_toss[i] = false;
         }
     }
     let mut found = Vec::new();
@@ -713,6 +741,10 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
         for (k, g) in play.iter().enumerate().skip(i + 1) {
             if g.t0 < end - 0.12 {
                 continue;
+            }
+            // The teams are already waiting for the next serve.
+            if cues.ready.iter().any(|r| r.from > f.t0 + 2.0 && r.from < g.t0 - 0.5) {
+                break;
             }
             if last.b[2] < 0.25 && last.error < 3.0 {
                 break; // on the floor
@@ -754,11 +786,20 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
         let fall = (vz + (vz * vz + 2.0 * G * (last.b[2] - 0.1).max(0.0)).sqrt()) / G;
         // Longer play always adds something, so that starting late never pays.
         let score = 2.0 * s.score - if s.score == WEAK { 0.5 } else { 0.0 } + live.min(2.0) / 3.0 + 0.22 * (live - 2.0).max(0.0) + 0.3 * crossings.min(3) as f64;
+        // First seen well into the rally: it began when the players started moving.
+        let mut s = s;
+        if let Some(r) = cues.ready_for(f.t0 - s.back).filter(|r| s.toss < 0.4 && f.t0 - s.back - r.to > 1.3) {
+            s.back = f.t0 - (r.to - 0.3);
+        }
+        let ready = cues.ready_for(f.t0 - s.back).is_some();
+        let whistled = cues.whistled(f.t0 - s.back);
+        let score = score + if ready { 0.5 } else { 0.0 } + if whistled { 0.25 } else { 0.0 };
         found.push(Found {
             serve: f.t0 - s.back,
             dead: end + fall.clamp(0.0, 0.9) + 0.25,
             score,
             side: if s.far { Side::Far } else { Side::Near },
+            alone: !ready && !whistled,
         });
     }
     // The best set of rallies with a real pause between them.
@@ -805,10 +846,10 @@ fn drop_lonely(all: Vec<Found>, threshold: f64) -> Vec<Found> {
 
 /// Rallies in a continuous stretch of one file. Times are seconds from its first
 /// frame. `cameras` are the court setups with the time they start.
-pub fn find(frames: &[Frame], fps: f64, cameras: &[(f64, Camera)], threshold: f64) -> Vec<Found> {
+pub fn find(frames: &[Frame], fps: f64, cameras: &[(f64, Camera)], threshold: f64, cues: &Cues) -> Vec<Found> {
     let Some((_, first)) = cameras.first() else { return vec![] };
     let camera = |t: f64| cameras.iter().rev().find(|(from, _)| *from <= t).map_or(first, |(_, c)| c);
-    rallies(&flights(frames, fps, first.height, &|f| camera(f as f64 / fps)), &camera, threshold)
+    rallies(&flights(frames, fps, first.height, &|f| camera(f as f64 / fps)), &camera, threshold, cues)
 }
 
 /// One followed ball flight, for showing on the video. Positions are fractions of the picture.
@@ -984,7 +1025,7 @@ mod tests {
 
     #[test]
     fn only_doubtful_rallies_alone_between_long_pauses_are_dropped() {
-        let f = |serve: f64, score: f64| Found { serve, dead: serve + 5.0, score, side: Side::Far };
+        let f = |serve: f64, score: f64| Found { serve, dead: serve + 5.0, score, side: Side::Far, alone: false };
         let kept: Vec<f64> = drop_lonely(
             // An ace before a break, practice in the break, one long rally alone, then the next set.
             vec![f(0.0, 3.0), f(20.0, 1.1), f(80.0, 1.3), f(95.0, 1.2), f(150.0, 3.0), f(220.0, 1.1), f(240.0, 3.0)],

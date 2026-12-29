@@ -147,6 +147,17 @@ export function longGaps(m: Match): Map<string, number> {
   return new Map(gaps.filter((g) => g.gap > Math.max(22, 1.4 * typical)).map((g) => [g.id, g.gap]));
 }
 
+/** Moments the teams were ready and nothing has been marked, by the rally they come before ("" at the end). */
+export function openMoments(m: Match, waiting: number[]): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  for (const t of waiting) {
+    if (t < m.start || t > m.end || m.rallies.some((r) => r.serve - 4 < t && t < r.dead + 5)) continue;
+    const next = m.rallies.find((r) => r.serve > t)?.id ?? "";
+    out.set(next, [...(out.get(next) ?? []), t]);
+  }
+  return out;
+}
+
 /** The detection result in words, to paste or save. Times count from the start of the match. */
 export function describe(m: Match, d: Detected, threshold: number, version: string): string {
   const at = (t: number) => clock(t - m.start, true);
@@ -167,6 +178,7 @@ export function describe(m: Match, d: Detected, threshold: number, version: stri
     );
   }
   lines.push(`Score from the serves: ${scores(m).map((x) => (x ? `${show(x.points)}${x.final ? "" : " (not a final score)"}` : "no rallies")).join(", ")}`);
+  lines.push(d.cues ? `Players and whistles: used. Teams ready without a rally: ${list(d.waiting)}` : "Players and whistles: not searched");
   lines.push(`Sets start at: ${list([m.start, ...m.setStarts])}`, `Camera moved around: ${list(d.cameraMoved)}`);
   return lines.join("\n");
 }

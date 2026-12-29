@@ -118,6 +118,8 @@ aside h2 { font-size: 16px; color: var(--text); }
 .sight { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
 .sight * { vector-effect: non-scaling-stroke; }
 .sight .net { fill: #5aa9e622; stroke: var(--blue); stroke-width: 2px; }
+.sight .person { fill: none; stroke: #fff; stroke-width: 2px; opacity: .85; }
+.sight .person.other { stroke: #aab3c0; stroke-width: 1px; opacity: .5; }
 .sight .spot { fill: none; stroke: #ff7ad9; stroke-width: 2px; }
 .sight .flight polyline { fill: none; stroke: #4fe3d0; stroke-width: 3px; stroke-linejoin: round; stroke-linecap: round; opacity: .85; }
 .sight .flight circle { fill: none; stroke: #4fe3d0; stroke-width: 3px; }
@@ -125,10 +127,12 @@ aside h2 { font-size: 16px; color: var(--text); }
 .sight text { font-size: 17px; font-weight: 600; fill: #fff; stroke: #000c; stroke-width: 4px; paint-order: stroke; font-variant-numeric: tabular-nums; }
 .sight text.serve { fill: #7ee08f; }
 .sight-panel { position: absolute; left: 10px; top: 10px; z-index: 3; display: grid; gap: 4px; padding: 6px 6px 10px 12px; background: #171a1fe0; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.sight-panel .cues { color: #ffd166; font-weight: 600; }
 .sight-panel .in-rally { color: #6fcf8e; font-weight: 600; }
 .sight-panel .layer { display: flex; align-items: center; gap: 8px; min-height: 26px; cursor: pointer; }
 .sight-panel .layer input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .sight-panel .layer i { width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--accent); }
+.sight-panel .layer-people i { border-color: #fff; border-radius: 2px; }
 .sight-panel .layer-spots i { border-color: #ff7ad9; }
 .sight-panel .layer-path i { border-color: #4fe3d0; }
 .sight-panel .layer-serve i { border-color: #7ee08f; }

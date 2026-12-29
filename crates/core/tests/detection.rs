@@ -1,6 +1,11 @@
 //! Checks the 3D reasoning on a simulated match: a known camera films balls
 //! that follow known paths, so the right answer is exact.
-use rallycut_core::{ball::{Candidate, Frame}, detect::{find, Camera, DEFAULT_THRESHOLD}, project::Side};
+use rallycut_core::{
+    ball::{Candidate, Frame},
+    cues::{Cues, Ready},
+    detect::{find, Camera, DEFAULT_THRESHOLD},
+    project::Side,
+};
 
 // Corners marked on real footage, from behind an end line.
 const COURT: [[f64; 2]; 4] = [[0.0497, 0.7407], [0.8894, 0.7383], [0.5715, 0.4157], [0.3490, 0.4110]];
@@ -42,7 +47,7 @@ fn finds_serves_from_both_sides_and_ignores_the_ball_going_back() {
     film(&mut v, &cam, 22.0, 23.0, [3.0, 2.0, 1.2], [6.0, 5.0, 1.2]);
     // Near serve straight to the floor.
     film(&mut v, &cam, 40.0, 41.3, [7.0, 0.0, 2.4], [3.0, 16.0, 0.1]);
-    let found = find(&v, FPS, &[(0.0, cam)], DEFAULT_THRESHOLD);
+    let found = find(&v, FPS, &[(0.0, cam)], DEFAULT_THRESHOLD, &Default::default());
     assert_eq!(found.len(), 2, "{found:#?}");
     assert!((found[0].serve - 10.0).abs() < 0.15 && (found[0].dead - 14.5).abs() < 0.6, "{found:#?}");
     assert!((found[1].serve - 40.0).abs() < 0.3 && (found[1].dead - 41.3).abs() < 0.6, "{found:#?}");
@@ -55,7 +60,7 @@ fn a_serve_into_the_net_is_a_rally_but_a_ball_rolled_back_is_not() {
     let mut v = vec![Frame::default(); (60.0 * FPS) as usize];
     film(&mut v, &cam, 10.0, 10.7, [6.0, 0.0, 2.4], [5.0, 8.9, 1.4]);
     film(&mut v, &cam, 35.0, 36.2, [6.0, 1.0, 0.8], [5.0, 9.5, 0.2]);
-    let found = find(&v, FPS, &[(0.0, cam)], DEFAULT_THRESHOLD);
+    let found = find(&v, FPS, &[(0.0, cam)], DEFAULT_THRESHOLD, &Default::default());
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!((found[0].serve - 10.0).abs() < 0.3, "{found:#?}");
 }
@@ -89,7 +94,21 @@ fn glimpses_of_a_ball_after_the_point_dont_stretch_the_rally() {
     // Handed around afterwards, seen for a moment only.
     film(&mut v, &cam, 14.9, 15.2, [8.0, 2.0, 1.5], [8.5, 3.0, 1.8]);
     film(&mut v, &cam, 16.6, 16.9, [8.0, 3.0, 1.5], [7.5, 2.0, 1.8]);
-    let found = find(&v, FPS, &[(0.0, cam)], DEFAULT_THRESHOLD);
+    let found = find(&v, FPS, &[(0.0, cam)], DEFAULT_THRESHOLD, &Default::default());
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!((found[0].dead - 13.5).abs() < 0.6, "{found:#?}");
+}
+
+#[test]
+fn a_serve_hidden_from_view_is_found_when_the_teams_were_waiting() {
+    let cam = Camera::from_court(&COURT, 16.0 / 9.0).unwrap();
+    let mut v = vec![Frame::default(); (40.0 * FPS) as usize];
+    // The serve at 10 s isn't seen, only what follows on the near side.
+    film(&mut v, &cam, 11.4, 12.6, [5.0, 3.0, 0.8], [4.0, 7.0, 2.3]);
+    film(&mut v, &cam, 12.6, 13.4, [4.0, 7.0, 2.3], [3.0, 5.0, 0.6]);
+    let search = |cues: &Cues| find(&v, FPS, &[(0.0, cam.clone())], DEFAULT_THRESHOLD, cues);
+    assert!(search(&Cues::default()).is_empty());
+    let found = search(&Cues { ready: vec![Ready { from: 5.0, to: 10.5 }], whistles: vec![] });
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!((found[0].serve - 10.0).abs() < 0.8, "{found:#?}");
 }

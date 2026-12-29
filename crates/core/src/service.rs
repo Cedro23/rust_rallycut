@@ -1,11 +1,13 @@
 //! The commands the interface can call. The desktop app and the development
 //! server share this, so both behave the same.
 use crate::{
-    ball, detect, export, ffmpeg,
+    ball,
+    cues::{self, Cues},
+    detect, export, ffmpeg,
     jobs::Jobs,
-    preview,
+    people, preview,
     project::{Project, Rally, Source},
-    report,
+    report, sound,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -85,6 +87,10 @@ struct Detected {
     stats: Option<detect::Stats>,
     /// Moments when the camera seems to have moved without a new court setup.
     camera_moved: Vec<f64>,
+    /// People and whistles were used too. False for matches searched by an older version.
+    cues: bool,
+    /// The teams were ready to play, but no rally was found.
+    waiting: Vec<f64>,
 }
 
 #[derive(Deserialize)]
@@ -103,11 +109,22 @@ struct Sight {
     spots: Vec<(f64, Vec<[f32; 4]>)>,
     flights: Vec<detect::Seen>,
     nets: Vec<(f64, [[f64; 2]; 4])>,
+    /// Twice a second: time, then left, top, width, height, certainty, and 1 when on our court.
+    people: Vec<(f64, Vec<[f32; 6]>)>,
+    /// When the teams stood waiting.
+    ready: Vec<[f64; 2]>,
+    /// When the referee whistled.
+    whistles: Vec<[f64; 2]>,
 }
 
 fn sight(a: &SightArg) -> Result<Sight, String> {
     let cams = cameras(&a.detect)?;
-    let mut out = Sight { spots: vec![], flights: vec![], nets: cams.iter().map(|(t, c)| (*t, c.net())).collect() };
+    let mut out = Sight { spots: vec![], flights: vec![], nets: cams.iter().map(|(t, c)| (*t, c.net())).collect(), people: vec![], ready: vec![], whistles: vec![] };
+    if let Some(c) = match_cues(&a.detect, &cams)? {
+        let near = |from: f64, to: f64| to > a.from - 5.0 && from < a.to + 5.0;
+        out.ready = c.ready.iter().filter(|r| near(r.from, r.to)).map(|r| [r.from, r.to]).collect();
+        out.whistles = c.whistles.iter().filter(|w| near(w.from, w.to)).map(|w| [w.from, w.to]).collect();
+    }
     for (s, preview, from, to, offset) in parts(&a.detect)? {
         // Some extra on both sides, so that flights aren't cut off.
         let (lo, hi) = ((a.from - offset - 5.0).max(from), (a.to - offset + 5.0).min(to));
@@ -121,6 +138,15 @@ fn sight(a: &SightArg) -> Result<Sight, String> {
             let t = t0 + offset + i as f64 / fps;
             if wanted.contains(&t) {
                 out.spots.push((t, f.iter().filter(|c| c.score > 0.0).map(|c| [c.x, c.y, c.score, c.size]).collect()));
+            }
+        }
+        if let Some((p0, people, _)) = cues::load(&s, &preview, lo, hi) {
+            for (i, f) in people.iter().enumerate() {
+                let t = p0 + offset + i as f64 / people::RATE;
+                if wanted.contains(&t) {
+                    let cam = cams.iter().rev().find(|(c, _)| *c <= t).map_or(&cams[0].1, |(_, c)| c);
+                    out.people.push((t, f.iter().filter(|p| p[4] > 0.3).map(|p| [p[0], p[1], p[2], p[3], p[4], cues::on_court(cam, p) as u8 as f32]).collect()));
+                }
             }
         }
         let local: Vec<_> = cams.iter().map(|(t, c)| (t - offset - t0, c.clone())).collect();
@@ -164,25 +190,58 @@ fn cameras(a: &DetectArg) -> Result<Vec<(f64, detect::Camera)>, String> {
     m.courts.iter().map(|c| Ok((c.from, detect::Camera::from_court(&c.corners, aspect)?))).collect()
 }
 
+/// Waiting players and the referee's whistles, in day time. None if the search hasn't looked at them yet.
+fn match_cues(a: &DetectArg, cams: &[(f64, detect::Camera)]) -> Result<Option<Cues>, String> {
+    let (mut ready, mut whistles) = (Vec::new(), Vec::new());
+    for (s, preview, from, to, offset) in parts(a)? {
+        let Some((t0, frames, heard)) = cues::load(&s, &preview, from, to) else { return Ok(None) };
+        let camera = |t: f64| cams.iter().rev().find(|(c, _)| *c <= t + t0 + offset).map_or(&cams[0].1, |(_, c)| c);
+        let aspect = s.width as f64 / s.height.max(1) as f64;
+        let inside = |r: &cues::Ready| r.to > from && r.to < to;
+        ready.extend(cues::ready(&frames, aspect, &camera).into_iter().map(|r| cues::Ready { from: r.from + t0, to: r.to + t0 }).filter(inside)
+            .map(|r| cues::Ready { from: r.from + offset, to: r.to + offset }));
+        whistles.extend(heard.into_iter().map(|w| sound::Whistle { from: w.from + offset, to: w.to + offset, ..w }));
+    }
+    let whistles = cues::ours(&whistles, &ready);
+    Ok(Some(Cues { ready, whistles }))
+}
+
 fn detected(a: &DetectArg) -> Result<Detected, String> {
     let m = a.project.find_match(&a.match_id)?;
     let cams = cameras(a)?;
     let threshold = a.threshold.unwrap_or(detect::DEFAULT_THRESHOLD);
+    let cues = match_cues(a, &cams)?;
+    let with = cues.clone().unwrap_or_default();
     let mut rallies: Vec<Rally> = Vec::new();
+    let mut alone = Vec::new();
     let mut thumbs = Vec::new();
     for (s, preview, from, to, offset) in parts(a)? {
         let (t0, frames, pictures) = detect::gather(&s, &preview, from, to).ok_or("The search hasn't finished for this match.")?;
         thumbs.extend(pictures.into_iter().map(|(t, p)| (t + offset, p)).filter(|(t, _)| (m.start - 15.0..m.end).contains(t)));
         let local: Vec<_> = cams.iter().map(|(t, c)| (t - offset - t0, c.clone())).collect();
-        for f in detect::find(&frames, ball::fps(&s), &local, threshold) {
+        for f in detect::find(&frames, ball::fps(&s), &local, threshold, &with.since(t0 + offset)) {
             let mut r = f.rally(format!("a{:x}", ((f.serve + t0 + offset) * 1000.0) as u64), t0 + offset, threshold);
             r.serve = r.serve.max(m.start);
             r.dead = r.dead.min(m.end);
             if r.dead - r.serve > 0.3 {
                 rallies.push(r);
+                alone.push(f.alone);
             }
         }
     }
+    // Usually the teams wait or the referee whistles before a serve. Where that
+    // holds for this match, a rally without either is worth a look.
+    let backed = alone.iter().filter(|a| !**a).count();
+    if backed >= 8 && backed * 10 >= alone.len() * 7 {
+        for (r, a) in rallies.iter_mut().zip(&alone) {
+            r.flagged |= *a;
+        }
+    }
+    let waiting = with.ready.iter()
+        .filter(|r| if with.whistles.is_empty() { r.to - r.from >= 2.5 } else { with.whistled(r.to) })
+        .map(|r| r.to)
+        .filter(|t| !rallies.iter().any(|r| r.serve - 4.0 < *t && *t < r.dead + 5.0))
+        .collect();
     let mut camera_moved = Vec::new();
     for (i, c) in m.courts.iter().enumerate() {
         let until = m.courts.get(i + 1).map_or(m.end, |n| n.from);
@@ -190,7 +249,7 @@ fn detected(a: &DetectArg) -> Result<Detected, String> {
         camera_moved.extend(detect::moved(&part, c.from));
     }
     let stats = (!m.rallies.is_empty()).then(|| detect::compare(&rallies, &m.rallies));
-    Ok(Detected { rallies, stats, camera_moved })
+    Ok(Detected { rallies, stats, camera_moved, cues: cues.is_some(), waiting })
 }
 
 impl Service {
@@ -258,10 +317,12 @@ impl Service {
             "detect" => {
                 let a: DetectArg = parse(args)?;
                 cameras(&a)?;
-                let work: Vec<_> = parts(&a)?.into_iter().map(|(s, p, from, to, _)| (s, p, from, to)).collect();
+                let courts = &a.project.find_match(&a.match_id)?.courts;
+                let court = |t: f64| courts.iter().rev().find(|c| c.from <= t + 1e-6).unwrap_or(&courts[0]).corners;
+                let work: Vec<_> = parts(&a)?.into_iter().map(|(s, p, from, to, offset)| (s, p, from, to, court(from + offset))).collect();
                 let name = a.project.find_match(&a.match_id)?.name.clone();
                 reply(self.jobs.add("detect", &a.match_id, format!("Finding rallies in {name}"), move |cancel, progress| {
-                    ball::track(&work, cancel, progress)?;
+                    cues::search(&work, cancel, progress)?;
                     Ok(String::new())
                 }))
             }

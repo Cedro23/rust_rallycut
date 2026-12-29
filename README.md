@@ -36,11 +36,11 @@ Previews are kept in a `..._previews` folder next to the project file. Delete it
 
 ## How it finds rallies
 
-A small neural network finds the ball in each frame of the preview. The court corners tell where the camera stands, so the flight of the ball between two touches can be rebuilt in 3D. A rally starts with a ball struck from deep in one half towards the other, and lasts as long as flights follow.
+A small neural network finds the ball in each frame of the preview. The court corners tell where the camera stands, so the flight of the ball between two touches can be rebuilt in 3D. A rally starts with a ball struck from deep in one half towards the other, and lasts as long as flights follow. A second network finds the people twice a second, because everyone stands still before a serve, and the sound is searched for the referee's whistle. Both help where the ball is hidden.
 
 If a match already has rallies, Find rallies compares its result with them and shows how many it found, missed or added, and how far off the times are. Nothing changes until you choose to replace them. The ball positions are stored next to the previews, so changing the sensitivity is instant.
 
-The ball model is VballNetGridV3 by Alexander Sigatchov, under the MIT License (see `crates/core/models/LICENSE.txt`).
+The ball model is VballNetGridV3 by Alexander Sigatchov, under the MIT License, and the people model is YOLOX-Tiny by Megvii, under the Apache License 2.0 (see `crates/core/models/LICENSE.txt`).
 
 ## Code
 

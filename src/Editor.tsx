@@ -45,6 +45,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const [sound, setSound] = useState(readSound);
   const [cutOnly, setCutOnly] = useState(false);
   const [pending, setPending] = useState<number | null>(null);
+  const [moments, setMoments] = useState<number[]>([]);
   const [sight, setSight] = useState(false);
   const [court, setCourt] = useState<Corners | null>(null);
   const [previews, setPreviews] = useState<Record<string, string>>({});
@@ -308,6 +309,16 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
 
   const moveEdge = (edge: "start" | "end") => () => match && attempt(() => commit(edit.moveMatchEdge(project, match.id, edge, time)));
   const startSet = useCallback((t: number) => match && setMatch(edit.toggleSetStart(match, t)), [match, setMatch]);
+  // Moments worth a look come with the search, so ask again when one finishes or the court changes.
+  const searched = jobs.findLast((j) => j.kind === "detect" && j.target === matchId)?.status;
+  const about = match && JSON.stringify([match.id, match.start, match.end, match.courts]);
+  useEffect(() => {
+    setMoments([]);
+    if (!match?.courts.length || searched === "running" || searched === "queued") return;
+    let current = true;
+    api.detected(path, project, match.id, 1).then((d) => current && setMoments(d.waiting), () => {});
+    return () => { current = false; };
+  }, [about, searched]);
   const markCourt = () => {
     player.current?.pause();
     setDetecting(false);
@@ -449,7 +460,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
         ) : match.rallies.length ? (
           <>
             {rally ? <RallyTools match={match} rally={rally} run={run} onSide={setSide} onScore={(score) => setMatch(edit.setScoreBefore(match, rally.id, score))} /> : <p className="hint tools">Select a rally to change it, or press ↓ for the next one.</p>}
-            <RallyList match={match} selected={rallyId} onlyFlagged={onlyFlagged} onOnlyFlagged={setOnlyFlagged} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} onStartSet={startSet} />
+            <RallyList match={match} selected={rallyId} onlyFlagged={onlyFlagged} onOnlyFlagged={setOnlyFlagged} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} onStartSet={startSet} waiting={moments} />
           </>
         ) : (
           <div className="settings">

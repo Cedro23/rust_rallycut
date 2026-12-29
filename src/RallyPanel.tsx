@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useRef } from "react";
-import { clock, longGaps, setOf } from "./edit";
+import { clock, longGaps, openMoments, setOf } from "./edit";
 import { Icon, IconButton, type IconName } from "./Icons";
 import { scores, show } from "./score";
 import type { Match, Rally, Side } from "./types";
@@ -58,7 +58,7 @@ export function RallyTools({ match, rally, run, onSide, onScore }: {
   );
 }
 
-export const RallyList = memo(function RallyList({ match, selected, onlyFlagged, onOnlyFlagged, onSelect, onGo, onRemoveSet, onStartSet }: {
+export const RallyList = memo(function RallyList({ match, selected, onlyFlagged, onOnlyFlagged, onSelect, onGo, onRemoveSet, onStartSet, waiting }: {
   match: Match;
   selected: string | null;
   onlyFlagged: boolean;
@@ -67,12 +67,20 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
   onGo: (t: number) => void;
   onRemoveSet: (index: number) => void;
   onStartSet: (t: number) => void;
+  /** Moments the teams were ready to play but no rally was found. */
+  waiting: number[];
 }) {
   const current = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     current.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
   const gaps = longGaps(match);
+  const moments = openMoments(match, waiting);
+  const hints = (before: string) => !onlyFlagged && moments.get(before)?.map((t) => (
+    <button key={t} className="gap" onClick={() => onGo(t - 2)}>
+      <Icon name="eye" size={16} />{clock(t - match.start)} Teams were ready. Missed a rally?
+    </button>
+  ));
   const score = scores(match);
   const flagged = match.rallies.filter((r) => r.flagged).length;
   const sets = Array.from({ length: match.setStarts.length + 1 }, (_, i) => match.rallies.filter((r) => setOf(match, r.serve) === i + 1));
@@ -100,7 +108,8 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
             )}
             {rallies.map((r, n) => (
               <Fragment key={r.id}>
-                {!onlyFlagged && gaps.has(r.id) && (
+                {hints(r.id)}
+                {!onlyFlagged && gaps.has(r.id) && !moments.has(r.id) && (
                   <button className="gap" onClick={() => onGo(r.serve - gaps.get(r.id)!)}>
                     <Icon name="clock" size={16} />{Math.round(gaps.get(r.id)!)} s without a rally. Missed one?
                   </button>
@@ -119,6 +128,7 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
             ))}
           </section>
         )))}
+        {hints("")}
       </div>
     </>
   );

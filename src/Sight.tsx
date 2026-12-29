@@ -9,6 +9,7 @@ const PART = 20; // seconds loaded at once
 const KEY = "rallycut.sight";
 const LAYERS = [
   ["court", "Court and net", "Where it thinks the court is"],
+  ["people", "People", "White boxes are on or next to this court"],
   ["spots", "Possible balls", "Everything that looked like a ball. Brighter is more certain."],
   ["path", "Ball it follows", "Its path, height and speed. Grey is on another court."],
   ["serve", "Serve guesses", "How much a flight looks like a serve"],
@@ -16,7 +17,7 @@ const LAYERS = [
 type Layer = (typeof LAYERS)[number][0];
 
 const readLayers = (): Record<Layer, boolean> => {
-  const all = { court: true, spots: true, path: true, serve: true };
+  const all = { court: true, people: true, spots: true, path: true, serve: true };
   try {
     return { ...all, ...JSON.parse(localStorage.getItem(KEY)!) };
   } catch {
@@ -78,6 +79,10 @@ export function Sight({ path, project, match, time, ratio, onClose }: {
   const net = now?.nets.findLast(([t]) => t <= time + 1e-6)?.[1] ?? now?.nets[0]?.[1];
   const spots = now?.spots.findLast(([t]) => t <= time + 0.005);
   const flights = loaded.flatMap((d) => d.flights).filter((f) => f.points[0][0] <= time + 0.005 && f.points[f.points.length - 1][0] > time - 0.7);
+  // People are looked at twice a second.
+  const people = loaded.flatMap((d) => d.people).findLast(([t]) => t <= time + 0.25);
+  const during = (list: [number, number][] | undefined, extra: number) => !!list?.some(([a, b]) => time >= a && time <= b + extra);
+  const cues = [during(now?.ready, 0) && "Teams ready", during(now?.whistles, 0.6) && "Whistle"].filter(Boolean).join(" · ");
   const rally = rallies.find((r) => time >= r.serve && time < r.dead);
 
   return (
@@ -85,6 +90,9 @@ export function Sight({ path, project, match, time, ratio, onClose }: {
       {layers.court && court && <svg className="court" viewBox="0 0 1 1" preserveAspectRatio="none"><CourtLines corners={court.corners} /></svg>}
       <svg className="sight" viewBox={`0 0 1000 ${h}`} aria-hidden="true">
         {layers.court && net && <polygon className="net" points={net.map(([x, y]) => at(x, y)).join(" ")} />}
+        {layers.people && people && people[0] > time - 0.6 && people[1].map(([x, y, w, hh, , ours], i) => (
+          <rect key={i} className={ours ? "person" : "person other"} x={x * 1000} y={y * h} width={w * 1000} height={hh * h} rx="3" />
+        ))}
         {layers.spots && spots && spots[0] > time - 0.1 && spots[1].map(([x, y, sure, size], i) => (
           <circle key={i} className="spot" cx={x * 1000} cy={y * h} r={Math.max(6, size * 500 + 3)} opacity={0.25 + 0.75 * Math.min(1, sure)} />
         ))}
@@ -110,6 +118,8 @@ export function Sight({ path, project, match, time, ratio, onClose }: {
         {error ? <p className="hint">{error}</p> : (
           <p className={rally ? "in-rally" : "hint"}>{rally ? `Rally, ${Math.round((rally.confidence ?? 0) * 100)}% certain` : "No rally here"}</p>
         )}
+        {cues && <p className="cues">{cues}</p>}
+        {now && !now.ready.length && !now.people.length && <p className="hint">People: not searched yet</p>}
         {LAYERS.map(([key, name, detail]) => (
           <label key={key} className={`layer layer-${key}`} title={detail}>
             <input type="checkbox" checked={layers[key]} onChange={(e) => { setLayers({ ...layers, [key]: e.target.checked }); e.target.blur(); }} />

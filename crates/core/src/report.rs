@@ -1,8 +1,10 @@
 //! One file with what is needed to study a detection result elsewhere: the
-//! results as text, the marked rallies and the ball positions. No pictures.
+//! results as text, the marked rallies, where the ball and the people were, and
+//! when it whistled. No pictures and no sound.
 use crate::{
-    ball,
+    ball, people,
     project::{Project, Source},
+    sound,
 };
 use std::{
     fs::File,
@@ -34,6 +36,19 @@ pub fn save(out: &Path, text: &str, project: &Project, match_id: &str, parts: &[
                 chunk.thumbs.clear();
                 zip.start_file(format!("match_previews/{}.ball/{i:05}.bin", s.id), options)?;
                 zip.write_all(&ball::encode(&chunk))?;
+            }
+            // Where people stood and when it whistled. Missing for matches searched by an older version.
+            for i in people::chunks(s, *from, *to) {
+                if let Some(frames) = people::load(preview, i) {
+                    zip.start_file(format!("match_previews/{}.people/{i:05}.bin", s.id), options)?;
+                    zip.write_all(&people::encode(&frames))?;
+                }
+            }
+            for i in sound::pieces(s, *from, *to) {
+                if let Some(found) = sound::load(preview, i) {
+                    zip.start_file(format!("match_previews/{}.sound/{i:05}.json", s.id), options)?;
+                    zip.write_all(&serde_json::to_vec(&found)?)?;
+                }
             }
         }
         zip.finish()?.sync_all()?;

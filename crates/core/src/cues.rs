@@ -1,0 +1,205 @@
+//! What else tells that a serve is coming: everyone on the court stands still,
+//! and the referee whistles.
+use crate::{
+    ball,
+    detect::Camera,
+    people::{self, Person},
+    project::Source,
+    sound::{self, Whistle},
+};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Mutex,
+    },
+};
+
+/// A moment when the teams were in position and waiting.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ready {
+    pub from: f64,
+    /// When they start moving, about when the ball is served.
+    pub to: f64,
+}
+
+#[derive(Default, Clone, Debug)]
+pub struct Cues {
+    pub ready: Vec<Ready>,
+    /// Whistles that sound like the referee of this court.
+    pub whistles: Vec<Whistle>,
+}
+
+/// How far people move in half a second, in body heights, when they count as standing.
+const STILL: f64 = 0.1;
+/// People that have to be on the court.
+const PLAYERS: usize = 6;
+const LONG_ENOUGH: f64 = 1.5;
+/// Seconds between the referee's whistle and the serve.
+pub const WHISTLE_BEFORE: std::ops::Range<f64> = 0.8..8.0;
+
+impl Cues {
+    /// The waiting moment that a serve at this time ends.
+    pub fn ready_for(&self, serve: f64) -> Option<&Ready> {
+        self.ready.iter().filter(|r| (-2.0..2.5).contains(&(serve - r.to))).min_by(|a, b| (serve - a.to).abs().total_cmp(&(serve - b.to).abs()))
+    }
+    pub fn whistled(&self, serve: f64) -> bool {
+        self.whistles.iter().any(|w| WHISTLE_BEFORE.contains(&(serve - w.from)))
+    }
+    /// The same cues with times counted from `t0`.
+    pub fn since(&self, t0: f64) -> Cues {
+        Cues {
+            ready: self.ready.iter().map(|r| Ready { from: r.from - t0, to: r.to - t0 }).collect(),
+            whistles: self.whistles.iter().map(|w| Whistle { from: w.from - t0, to: w.to - t0, ..*w }).collect(),
+        }
+    }
+}
+
+/// On or right next to our court.
+pub fn on_court(cam: &Camera, p: &Person) -> bool {
+    cam.floor((p[0] + p[2] / 2.0) as f64, (p[1] + p[3]) as f64).is_some_and(|[x, y]| (-1.0..10.0).contains(&x) && (-4.0..22.0).contains(&y))
+}
+
+/// `frames` are twice a second, the first one at time 0.
+pub fn ready<'a>(frames: &[Vec<Person>], aspect: f64, camera: &dyn Fn(f64) -> &'a Camera) -> Vec<Ready> {
+    // Feet in the picture, in units of its height, and body height.
+    let players: Vec<Vec<[f64; 3]>> = frames.iter().enumerate().map(|(i, f)| {
+        let cam = camera(i as f64 / people::RATE);
+        f.iter().filter(|p| p[4] > 0.3 && on_court(cam, p))
+            .map(|p| [(p[0] + p[2] / 2.0) as f64 * aspect, (p[1] + p[3]) as f64, (p[3] as f64).max(0.011)])
+            .collect()
+    }).collect();
+    let moved: Vec<f64> = (0..players.len()).map(|i| {
+        if i == 0 || players[i].len() < 3 || players[i - 1].len() < 3 {
+            return 1.0;
+        }
+        let mut d: Vec<f64> = players[i].iter().map(|p| {
+            players[i - 1].iter().map(|q| (p[0] - q[0]).hypot(p[1] - q[1])).fold(f64::INFINITY, f64::min) / p[2]
+        }).collect();
+        d.sort_by(f64::total_cmp);
+        ((d[(d.len() - 1) / 2] + d[d.len() / 2]) / 2.0).min(1.0)
+    }).collect();
+    let still: Vec<bool> = (0..moved.len()).map(|i| {
+        let near = |k: usize| moved.get(k).copied().unwrap_or(1.0);
+        0.25 * if i > 0 { near(i - 1) } else { 1.0 } + 0.5 * near(i) + 0.25 * near(i + 1) < STILL && players[i].len() >= PLAYERS
+    }).collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < still.len() {
+        if !still[i] {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while let Some(next) = (j + 1..(j + 3).min(still.len())).find(|k| still[*k]) {
+            j = next;
+        }
+        let r = Ready { from: i as f64 / people::RATE, to: j as f64 / people::RATE };
+        if r.to - r.from >= LONG_ENOUGH {
+            out.push(r);
+        }
+        i = j + 1;
+    }
+    out
+}
+
+/// Picks out the whistle of our referee. Other courts have others, but only
+/// ours fits the moments when our teams are waiting.
+pub fn ours(all: &[Whistle], ready: &[Ready]) -> Vec<Whistle> {
+    let before = |w: &Whistle, r: &Ready| WHISTLE_BEFORE.contains(&(r.to - w.from));
+    let mut best: (f64, Vec<Whistle>) = (0.0, vec![]);
+    for seed in all.iter().filter(|w| ready.iter().any(|r| before(w, r))) {
+        for quieter in [2.0, 4.0, 6.0] {
+            let like: Vec<Whistle> = all.iter().filter(|w| (w.pitch - seed.pitch).abs() < 130.0 && w.level > seed.level - quieter && w.level < seed.level + 8.0).copied().collect();
+            let served = ready.iter().filter(|r| like.iter().any(|w| before(w, r))).count() as f64;
+            let other = like.iter().filter(|w| !ready.iter().any(|r| before(w, r))).count() as f64;
+            let value = served - 0.7 * other;
+            if value > best.0 && served >= 5.0 && served >= 0.6 * ready.len() as f64 {
+                best = (value, like);
+            }
+        }
+    }
+    best.1
+}
+
+/// Everything stored about people and sound between two times of a file, or None if the search hasn't covered it.
+pub fn load(s: &Source, preview: &Path, from: f64, to: f64) -> Option<(f64, Vec<Vec<Person>>, Vec<Whistle>)> {
+    let range = people::chunks(s, from, to);
+    let start = people::start(range.start);
+    let mut frames = Vec::new();
+    for i in range {
+        // A chunk can come out a picture short; the next one still starts on time.
+        frames.resize(((people::start(i) - start) * people::RATE) as usize, vec![]);
+        frames.extend(people::load(preview, i)?);
+    }
+    let mut whistles = Vec::new();
+    for i in sound::pieces(s, from, to) {
+        whistles.extend(sound::load(preview, i)?.into_iter().filter(|w| w.to > from && w.from < to));
+    }
+    Some((start, frames, whistles))
+}
+
+/// Source, preview, start and end of a part of the match, and the court to look at.
+pub type Part = (Source, PathBuf, f64, f64, [[f64; 2]; 4]);
+
+/// The whole search: the ball, then people and sound. What is already stored is skipped.
+pub fn search(parts: &[Part], cancel: &AtomicBool, progress: &(dyn Fn(f64) + Sync)) -> Result<(), String> {
+    enum Work { People(usize), Sound(usize) }
+    let mut todo = Vec::new();
+    for (k, (s, preview, from, to, _)) in parts.iter().enumerate() {
+        todo.extend(sound::pieces(s, *from, *to).filter(|i| sound::load(preview, *i).is_none()).map(|i| (k, Work::Sound(i))));
+        todo.extend(people::chunks(s, *from, *to).filter(|i| people::load(preview, *i).is_none()).map(|i| (k, Work::People(i))));
+    }
+    let work: Vec<_> = parts.iter().map(|(s, p, from, to, _)| (s.clone(), p.clone(), *from, *to)).collect();
+    // Following the ball takes about twice as long as the rest.
+    let balls = work.iter().map(|(s, p, from, to)| ball::chunks(s, *from, *to).filter(|i| ball::load(p, *i).is_none()).count()).sum::<usize>() as f64;
+    let share = 2.0 * balls / (2.0 * balls + todo.len().max(1) as f64);
+    ball::track(&work, cancel, &|p| progress(p * share))?;
+
+    let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let failed = Mutex::new(None);
+    let report = Mutex::new(progress);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(1).clamp(1, 16).min(todo.len());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some((k, work)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if failed.lock().unwrap().is_some() {
+                        return;
+                    }
+                    let (s, preview, _, _, corners) = &parts[*k];
+                    let aspect = s.width as f64 / s.height.max(1) as f64;
+                    let result = match work {
+                        Work::Sound(i) => sound::process(s, preview, *i, cancel),
+                        Work::People(i) => people::process(s, preview, *i, people::far_area(corners, aspect), cancel),
+                    };
+                    if let Err(e) = result {
+                        failed.lock().unwrap().get_or_insert(e);
+                        return;
+                    }
+                    let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                    report.lock().unwrap()(share + (1.0 - share) * n as f64 / todo.len() as f64);
+                }
+            });
+        }
+    });
+    failed.into_inner().unwrap().map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn our_whistle_is_the_one_before_our_serves() {
+        let ready: Vec<Ready> = (1..11).map(|i| Ready { from: i as f64 * 20.0 - 5.0, to: i as f64 * 20.0 }).collect();
+        let whistle = |t: f64, pitch: f32| Whistle { from: t, to: t + 0.8, pitch, level: -18.0 };
+        let mut all: Vec<Whistle> = ready.iter().map(|r| whistle(r.to - 3.0, 2900.0)).collect();
+        all.extend((0..12).map(|i| whistle(i as f64 * 17.3, 3300.0)));
+        let found = ours(&all, &ready);
+        assert_eq!(found.len(), 10);
+        assert!(found.iter().all(|w| w.pitch == 2900.0));
+        // Whistles that have nothing to do with our serves aren't used.
+        assert!(ours(&all[10..], &ready).is_empty());
+    }
+}
