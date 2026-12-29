@@ -2,16 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { api, message, pick } from "./api";
 import { version } from "../package.json";
 import { clock, describe, newOnly } from "./edit";
+import { Icon } from "./Icons";
 import type { Detected, Job, Match, Project, Rally } from "./types";
 
 const DEFAULT = 1;
 
 /** Searches a match for rallies, shows how reliable the result is, and lets the user take it. */
-export function DetectDialog({ path, project, match, job, onStarted, onUse, onAdd, onGo, onClose }: {
+export function DetectDialog({ path, project, match, job, details, onMarkCourt, onStarted, onUse, onAdd, onGo, onClose }: {
   path: string;
   project: Project;
   match: Match;
   job: Job | undefined;
+  /** Open with sensitivity, comparison and report showing. */
+  details: boolean;
+  onMarkCourt: () => void;
   onStarted: () => void;
   onUse: (r: Rally[]) => void;
   onAdd: (r: Rally[]) => void;
@@ -82,6 +86,9 @@ export function DetectDialog({ path, project, match, job, onStarted, onUse, onAd
       ) : result ? (
         <>
           <p><strong>{result.rallies.length} rallies found.</strong> {check ? `${check} ${check === 1 ? "is" : "are"} less certain and will be flagged for checking.` : "None look uncertain."}</p>
+          {fresh > 0 && <p>{fresh} {fresh === 1 ? "is" : "are"} new. Adding {fresh === 1 ? "it" : "them"} leaves your {match.rallies.length} rallies as they are.</p>}
+          <details open={details}>
+          <summary>Details</summary>
           <label className="stack">
             <span>Sensitivity</span>
             <input type="range" min={0.3} max={1.6} step={0.05} value={1.9 - threshold} onChange={(e) => setThreshold(1.9 - +e.target.value)} />
@@ -104,6 +111,7 @@ export function DetectDialog({ path, project, match, job, onStarted, onUse, onAd
             <button onClick={saveReport}>Save report</button>
             <small role="status">{shared || "To share how well this worked. The report has times and ball positions, no video."}</small>
           </div>
+          </details>
           {result.cameraMoved.length > 0 && (
             <p className="notice">The camera seems to have moved around {result.cameraMoved.map(go)}. Go there and adjust the court, or rallies after that may be wrong.</p>
           )}
@@ -115,7 +123,9 @@ export function DetectDialog({ path, project, match, job, onStarted, onUse, onAd
       {error && <p className="notice" role="alert">{error}</p>}
       <div className="row end">
         <button onClick={onClose}>{result && match.rallies.length ? "Keep my rallies" : "Close"}</button>
-        {!result && !busy && <button className="primary" disabled={!match.courts.length} onClick={start}>Find rallies</button>}
+        {!result && !busy && (match.courts.length
+          ? <button className="with-icon primary" onClick={start}><Icon name="find" />Find rallies</button>
+          : <button className="with-icon primary" onClick={onMarkCourt}><Icon name="court" />Mark court</button>)}
         {result && !busy && (
           <button className={fresh ? "" : "primary"} disabled={!result.rallies.length} onClick={() => { onUse(result.rallies); onClose(); }}>
             {match.rallies.length ? `Replace my ${match.rallies.length}` : "Use these rallies"}

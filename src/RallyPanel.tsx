@@ -1,0 +1,99 @@
+import { Fragment, memo, useEffect, useRef } from "react";
+import { clock, longGaps, setOf } from "./edit";
+import { Icon, IconButton, type IconName } from "./Icons";
+import type { Match, Rally, Side } from "./types";
+
+/** What can be done with the selected rally. */
+export function RallyTools({ match, rally, run, onSide }: {
+  match: Match;
+  rally: Rally;
+  run: (key: string) => () => void;
+  onSide: (s: Side) => void;
+}) {
+  const set = setOf(match, rally.serve);
+  const number = match.rallies.filter((r) => setOf(match, r.serve) === set && r.serve <= rally.serve).length;
+  const tool = (icon: IconName, name: string, key: string, className = "") => (
+    <IconButton icon={icon} name={name} tip="above" shortcut={key.toUpperCase()} className={className} onClick={run(key)} />
+  );
+  return (
+    <section className="tools" aria-label="Selected rally">
+      <div className="row between">
+        <h2>Rally {number} <small>Set {set}</small></h2>
+        <IconButton icon="trash" name="Delete" shortcut="Del" tip="left" className="danger" onClick={run("delete")} />
+      </div>
+      <div className="row toolbar">
+        {tool("serveHere", "Serve here", "i")}
+        {tool("endHere", "End here", "o")}
+        {tool("split", "Split", "x")}
+        {tool("merge", "Merge with next", "m")}
+        {tool("flag", rally.flagged ? "Mark as checked" : "Flag for checking", "f", rally.flagged ? "flagged" : "")}
+      </div>
+      <div className="row between">
+        <div className="row" role="group" aria-label="Serving side">
+          <span className="hint">Serve</span>
+          <span className="segmented">
+            {(["near", "far"] as const).map((s) => (
+              <button key={s} aria-pressed={rally.serving === s} onClick={() => onSide(s)}>{s === "near" ? "Near" : "Far"}</button>
+            ))}
+          </span>
+        </div>
+        <label className="check"><input type="checkbox" checked={!!rally.noPoint} onChange={(e) => { run("r")(); e.target.blur(); }} /> No point</label>
+      </div>
+    </section>
+  );
+}
+
+export const RallyList = memo(function RallyList({ match, selected, onlyFlagged, onOnlyFlagged, onSelect, onGo, onRemoveSet }: {
+  match: Match;
+  selected: string | null;
+  onlyFlagged: boolean;
+  onOnlyFlagged: (v: boolean) => void;
+  onSelect: (id: string) => void;
+  onGo: (t: number) => void;
+  onRemoveSet: (index: number) => void;
+}) {
+  const current = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+  const gaps = longGaps(match);
+  const flagged = match.rallies.filter((r) => r.flagged).length;
+  const sets = Array.from({ length: match.setStarts.length + 1 }, (_, i) => match.rallies.filter((r) => setOf(match, r.serve) === i + 1));
+  return (
+    <>
+      <div className="row filter" role="group" aria-label="Show">
+        <button aria-pressed={!onlyFlagged} onClick={() => onOnlyFlagged(false)}>All {match.rallies.length}</button>
+        <button aria-pressed={onlyFlagged} onClick={() => onOnlyFlagged(true)}>To check {flagged}</button>
+      </div>
+      <div className="rallies">
+        {onlyFlagged && !flagged && <p className="hint">Nothing left to check.</p>}
+        {sets.map((rallies, i) => (onlyFlagged && !rallies.some((r) => r.flagged) ? null : (
+          <section key={i}>
+            <h3>
+              Set {i + 1} <small>{rallies.length} {rallies.length === 1 ? "rally" : "rallies"}</small>
+              {i > 0 && <button className="link" onClick={() => onRemoveSet(i - 1)}>Join to set {i}</button>}
+            </h3>
+            {rallies.map((r, n) => (
+              <Fragment key={r.id}>
+                {!onlyFlagged && gaps.has(r.id) && (
+                  <button className="gap" onClick={() => onGo(r.serve - gaps.get(r.id)!)}>
+                    <Icon name="clock" size={16} />{Math.round(gaps.get(r.id)!)} s without a rally. Missed one?
+                  </button>
+                )}
+                {(!onlyFlagged || r.flagged) && (
+                  <button ref={r.id === selected ? current : null} aria-pressed={r.id === selected} className="rally-row" onClick={() => onSelect(r.id)}>
+                    <span>{n + 1}</span>
+                    <span>{clock(r.serve - match.start)}</span>
+                    <span>{(r.dead - r.serve).toFixed(1)} s</span>
+                    <span>{r.noPoint ? "No point" : r.serving === "near" ? "Near" : r.serving === "far" ? "Far" : ""}</span>
+                    <span className="flag">{r.flagged && <><Icon name="flag" size={16} /><span className="sr">To check</span></>}</span>
+                  </button>
+                )}
+              </Fragment>
+            ))}
+          </section>
+        )))}
+      </div>
+    </>
+  );
+});

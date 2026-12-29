@@ -5,9 +5,14 @@ import { DetectDialog } from "./DetectDialog";
 import * as edit from "./edit";
 import { ExportDialog } from "./ExportDialog";
 import { Player, type PlayerHandle } from "./Player";
-import { RallyList } from "./RallyList";
+import { Dialog } from "./Dialog";
+import { Icon, IconButton, type IconName } from "./Icons";
+import { MatchSettings } from "./MatchSettings";
+import { RallyList, RallyTools } from "./RallyPanel";
+import { checkForUpdate } from "./Updater";
 import { Timeline } from "./Timeline";
-import type { Corners, Job, Match, Project } from "./types";
+import type { Corners, Job, Match, Project, Side } from "./types";
+import { version } from "../package.json";
 
 const RATES = [0.25, 0.5, 1, 1.5, 2, 4];
 const KEYS: [string, string][] = [
@@ -45,8 +50,11 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const [saved, setSaved] = useState<"saved" | "saving" | "failed">("saved");
   const [note, setNote] = useState("");
   const [exporting, setExporting] = useState(false);
-  const [detecting, setDetecting] = useState(false);
-  const [help, setHelp] = useState(false);
+  const [detecting, setDetecting] = useState<false | "simple" | "details">(false);
+  const [panel, setPanel] = useState<"rallies" | "settings">("rallies");
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [dialog, setDialog] = useState<"videos" | "shortcuts" | null>(null);
   const player = useRef<PlayerHandle>(null);
 
   const match = project.matches.find((m) => m.id === matchId) ?? null;
@@ -178,13 +186,15 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
     setRallyId(null);
     setPending(null);
     setCourt(null);
+    if (!id) setPanel("rallies");
     const m = project.matches.find((x) => x.id === id);
     if (m && (time < m.start || time >= m.end)) player.current?.seek(m.start);
   };
   const neighbour = (dir: 1 | -1) => {
-    const list = need().rallies;
-    const i = list.findIndex((r) => r.id === rallyId);
-    const next = i >= 0 ? list[i + dir] : dir > 0 ? list.find((r) => r.serve > time) : list.findLast((r) => r.serve < time);
+    // With "To check" on, the arrows go from one flagged rally to the next.
+    const list = need().rallies.filter((r) => !onlyFlagged || r.flagged);
+    const from = rally?.serve ?? time;
+    const next = dir > 0 ? list.find((r) => r.serve > from) : list.findLast((r) => r.serve < from);
     if (next) selectRally(next.id);
   };
   const onTime = (t: number) => {
@@ -253,12 +263,12 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
     "-": () => setRate((r) => RATES[Math.max(0, RATES.indexOf(r) - 1)]),
     arrowup: () => neighbour(-1),
     arrowdown: () => neighbour(1),
-    escape: () => { setPending(null); setCourt(null); },
+    escape: () => { setPending(null); setCourt(null); setMenu(false); },
   };
   const run = (key: string) => () => attempt(actions[key]);
   const onKey = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement;
-    if (exporting || detecting || (el.matches("input, select, textarea") && !el.matches("[type=range]"))) return;
+    if (document.querySelector("dialog[open]") || (el.matches("input, select, textarea") && !el.matches("[type=range]"))) return;
     const key = e.key.toLowerCase();
     if (e.ctrlKey || e.metaKey) {
       if (key === "z") e.shiftKey ? redo() : undo();
@@ -271,6 +281,8 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
       if (!e.repeat || ["j", "l", "arrowup", "arrowdown"].includes(key)) attempt(actions[key]);
     } else return;
     e.preventDefault();
+    // A button clicked earlier shouldn't keep its focus ring and tooltip.
+    if (el.matches("button")) el.blur();
   };
   const keyRef = useRef(onKey);
   keyRef.current = onKey;
@@ -290,55 +302,60 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const shownJobs = jobs.filter((j) => !hidden.includes(j.id) && (j.kind !== "preview" ? j.status !== "cancelled" && project.matches.some((m) => m.id === j.target) : ["queued", "running", "failed"].includes(j.status) && project.sources.some((x) => x.id === j.target)));
   const removeSet = useCallback((i: number) => match && setMatch({ ...match, setStarts: match.setStarts.filter((_, k) => k !== i) }), [match, setMatch]);
 
+  const markCourt = () => {
+    player.current?.pause();
+    setDetecting(false);
+    setCourt(activeCourt?.corners ?? []);
+  };
+  const setSide = (side: Side) => match && rally && setMatch({ ...match, rallies: match.rallies.map((r) => (r.id === rally.id ? { ...r, serving: r.serving === side ? null : side } : r)) });
+  const openFind = (view: "simple" | "details") => () => {
+    player.current?.pause();
+    setMenu(false);
+    setDetecting(view);
+  };
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: PointerEvent) => !(e.target as HTMLElement).closest(".menu, .menu-button") && setMenu(false);
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [menu]);
+  const waiting = project.sources.filter((s) => !previews[s.id]).length;
+  const menuItem = (icon: IconName, name: string, detail: string, onClick: () => void, disabled = false) => (
+    <button disabled={disabled} onClick={() => { setMenu(false); onClick(); }}><Icon name={icon} /><span>{name}<small>{detail}</small></span></button>
+  );
+
   return (
     <div className="editor">
       <header>
-        <button className="link" onClick={async () => { await save(); if (written.current === latest.current) onClose(); }}>All projects</button>
-        <strong>{project.name}</strong>
-        <small className={saved}>{saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : "Not saved"}</small>
+        <IconButton icon="back" name="All projects" onClick={async () => { await save(); if (written.current === latest.current) onClose(); }} />
+        <strong className="project">{project.name}</strong>
+        <small className={`saved ${saved}`}>{saved === "saved" && <Icon name="check" size={14} />}{saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : "Not saved"}</small>
+        <nav aria-label="Matches">
+          <button aria-pressed={!match} onClick={() => selectMatch(null)}>Whole day</button>
+          {project.matches.map((m) => (
+            <button key={m.id} aria-pressed={m.id === matchId} onClick={() => selectMatch(m.id)}>{m.name || "Unnamed match"}</button>
+          ))}
+        </nav>
+        {match && <IconButton icon="settings" name="Match settings" aria-pressed={panel === "settings"} onClick={() => setPanel((p) => (p === "settings" ? "rallies" : "settings"))} />}
+        {project.matches.length > 0 && <IconButton icon="plus" name="New match at the playhead" onClick={() => attempt(newMatch)} />}
         <span className="grow" />
-        <button onClick={undo} disabled={!history.past.length}>Undo</button>
-        <button onClick={redo} disabled={!history.future.length}>Redo</button>
-        <button onClick={() => setHelp((h) => !h)} aria-expanded={help}>Shortcuts</button>
-        <button disabled={!match} onClick={() => { player.current?.pause(); setDetecting(true); }}>Find rallies</button>
-        <button className="primary" disabled={!match?.rallies.length} onClick={() => { player.current?.pause(); setExporting(true); }}>Export match</button>
+        <IconButton icon="undo" name="Undo" shortcut="Ctrl Z" onClick={undo} disabled={!history.past.length} />
+        <IconButton icon="redo" name="Redo" shortcut="Ctrl Y" onClick={redo} disabled={!history.future.length} />
+        <button className="with-icon strong" disabled={!match} onClick={openFind("simple")}><Icon name="find" />Find rallies</button>
+        <button className="with-icon primary" disabled={!match?.rallies.length} onClick={() => { player.current?.pause(); setExporting(true); }}><Icon name="export" />Export match</button>
+        <IconButton icon="more" name="More" tip="left" className="menu-button" aria-expanded={menu} onClick={() => setMenu((m) => !m)} />
+        {menu && (
+          <div className="menu">
+            {menuItem("film", "Video files", `${project.sources.length} ${project.sources.length === 1 ? "file" : "files"}${waiting ? `, ${waiting} without a preview yet` : ""}`, () => setDialog("videos"))}
+            {menuItem("keyboard", "Keyboard shortcuts", "Every key on one page", () => setDialog("shortcuts"))}
+            {menuItem("details", "Detection details", "Sensitivity, comparison and report", openFind("details"), !match)}
+            {menuItem("update", "Check for updates", `You have version ${version}`, checkForUpdate)}
+          </div>
+        )}
       </header>
 
-      <aside className="left">
-        <h2>Matches</h2>
-        <button className="item" aria-pressed={!match} onClick={() => selectMatch(null)}>Whole day <small>{edit.clock(day)}</small></button>
-        {project.matches.map((m) => (
-          <button key={m.id} className="item" aria-pressed={m.id === matchId} onClick={() => selectMatch(m.id)}>
-            {m.name || "Unnamed match"} <small>{m.rallies.length} {m.rallies.length === 1 ? "rally" : "rallies"}</small>
-          </button>
-        ))}
-        <button disabled={!day} onClick={() => attempt(newMatch)}>
-          {project.matches.length ? "New match at playhead" : "Create the first match"}
-        </button>
-
-        <h2>Video files</h2>
-        {project.sources.map((s, i) => {
-          const job = jobs.findLast((j) => j.kind === "preview" && j.target === s.id);
-          return (
-            <div key={s.id} className="source" title={s.path}>
-              <span>{base(s.path)}</span>
-              <small>
-                {edit.clock(s.duration)}, {s.height}p {Math.round(s.fpsNum / s.fpsDen)} fps
-                {!previews[s.id] && (job?.status === "running" ? `, preview ${Math.floor(job.progress * 100)}%` : job?.status === "failed" || job?.status === "cancelled" ? ", no preview" : ", preview waiting")}
-              </small>
-              <span>
-                {!previews[s.id] && (job?.status === "failed" || job?.status === "cancelled") && (
-                  <button className="link" onClick={() => api.buildPreviews(path, [s]).then(refresh)}>Retry</button>
-                )}
-                <button className="link" onClick={() => removeSource(i)}>Remove</button>
-              </span>
-            </div>
-          );
-        })}
-        <button onClick={addVideos}>Add videos</button>
-      </aside>
-
       <main>
+        <div className="viewer">
         <Player ref={player} project={project} previews={previews} rate={rate} volume={sound.muted ? 0 : sound.volume} onTime={onTime} onPlaying={setPlaying}>
           {court && <CourtEditor corners={court} onChange={setCourt} />}
           {!court && !playing && activeCourt && (
@@ -348,42 +365,43 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
             <div className="empty">
               {!project.sources.length ? <><p>Add the video files of the day to begin.</p><button className="primary" onClick={addVideos}>Add videos</button></>
                 : hereJob ? <p>Preparing the preview of this file{hereJob.status === "running" ? `: ${Math.floor(hereJob.progress * 100)}%` : ", others come first"}.</p>
-                : <p>This file has no preview yet.</p>}
+                : <p>This file has no preview yet. See Video files in the menu.</p>}
             </div>
           )}
         </Player>
 
-        <div className="note" role="status">
-          {court ? (
-            <>
-              <span>{court.length < 4 ? `Click the ${CORNER_NAMES[court.length]} corner. It can be outside the picture.` : "Drag the corners until the lines match the court."}</span>
-              <button className="primary" disabled={court.length < 4} onClick={() => attempt(() => { setMatch(edit.setCourt(need(), time, court)); setCourt(null); })}>Save court</button>
-              <button onClick={() => setCourt([])}>Start again</button>
-              <button onClick={() => setCourt(null)}>Cancel</button>
-            </>
-          ) : note ? <span className="warn">{note}</span>
-            : pending !== null ? <span>Serve marked. Press D when the ball is dead, or Escape to cancel.</span>
-            : !match && day ? <span>{project.matches.length ? "Choose a match, or play to where the next one starts." : "Create a match, then mark its rallies."}</span>
-            : null}
+        {(court || note || pending !== null) && (
+          <div className={court ? "note" : "note floating"} role="status">
+            {court ? (
+              <>
+                <span>{court.length < 4 ? `Click the ${CORNER_NAMES[court.length]} corner. It can be outside the picture.` : "Drag the corners until the lines match the court."}</span>
+                <button className="primary" disabled={court.length < 4} onClick={() => attempt(() => { setMatch(edit.setCourt(need(), time, court)); setCourt(null); })}>Save court</button>
+                <button onClick={() => setCourt([])}>Start again</button>
+                <button onClick={() => setCourt(null)}>Cancel</button>
+              </>
+            ) : note ? <><span className="warn">{note}</span><IconButton icon="close" name="Dismiss" tip="above" onClick={() => setNote("")} /></>
+              : <span>Serve marked. Press D when the ball is dead, or Escape to cancel.</span>}
+          </div>
+        )}
         </div>
 
         <div className="transport">
-          <button className="play" onClick={run(" ")} disabled={!hereReady}>{playing ? "Pause" : "Play"}</button>
+          <IconButton icon="rewind" name="Back 5 seconds" shortcut="J" tip="above" onClick={run("j")} disabled={!hereReady} />
+          <IconButton icon={playing ? "pause" : "play"} name={playing ? "Pause" : "Play"} shortcut="Space" tip="above" className="play" onClick={run(" ")} disabled={!hereReady} />
+          <IconButton icon="forward" name="Forward 5 seconds" shortcut="L" tip="above" onClick={run("l")} disabled={!hereReady} />
           <time>{edit.clock(time - range[0], true)} <small>/ {edit.clock(range[1] - range[0])}</small></time>
+          <IconButton icon={sound.muted || !sound.volume ? "muted" : "sound"} name={sound.muted || !sound.volume ? "Unmute" : "Mute"} shortcut="V" tip="above" onClick={mute} />
+          <input className="volume" type="range" aria-label="Volume" min={0} max={1} step={0.05} value={sound.muted ? 0 : sound.volume}
+            onChange={(e) => setSound({ volume: +e.target.value, muted: false })} />
           <select aria-label="Speed" value={rate} onChange={(e) => { setRate(+e.target.value); e.target.blur(); }}>
             {RATES.map((r) => <option key={r} value={r}>{r}×</option>)}
           </select>
-          <span className="sound">
-            <button onClick={mute} aria-pressed={sound.muted} title="Mute or unmute (V)">{sound.muted || !sound.volume ? "Unmute" : "Mute"}</button>
-            <input type="range" aria-label="Volume" min={0} max={1} step={0.05} value={sound.muted ? 0 : sound.volume}
-              onChange={(e) => setSound({ volume: +e.target.value, muted: false })} />
-          </span>
-          <label className="check"><input type="checkbox" checked={cutOnly} onChange={(e) => { setCutOnly(e.target.checked); e.target.blur(); }} /> Only rallies</label>
+          <button className="with-icon toggle" aria-pressed={cutOnly} disabled={!match} onClick={run("c")}><Icon name="cut" size={18} />Only rallies</button>
           <span className="grow" />
           <span className="marks">
-          <button disabled={!match} onClick={run("s")}>Serve <kbd>S</kbd></button>
-          <button disabled={pending === null} onClick={run("d")}>Ball dead <kbd>D</kbd></button>
-          <button disabled={!match} onClick={run("n")}>New set <kbd>N</kbd></button>
+            <button disabled={!match} onClick={run("s")}>Serve <kbd>S</kbd></button>
+            <button disabled={pending === null} onClick={run("d")}>Ball dead <kbd>D</kbd></button>
+            <button disabled={!match} onClick={run("n")}>New set <kbd>N</kbd></button>
           </span>
         </div>
 
@@ -393,43 +411,43 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
         )}
       </main>
 
-      <aside className="right">
-        {match ? (
-          <>
-            <div className="fields">
-              <label>Match<input value={match.name} onChange={(e) => setMatch({ ...match, name: e.target.value })} /></label>
-              <label>Team A<input maxLength={3} placeholder="AAA" value={match.teamA} onChange={(e) => setMatch({ ...match, teamA: e.target.value.toUpperCase() })} /></label>
-              <label>Team B<input maxLength={3} placeholder="BBB" value={match.teamB} onChange={(e) => setMatch({ ...match, teamB: e.target.value.toUpperCase() })} /></label>
-            </div>
-            <div className="row wrap">
-              <button onClick={() => attempt(() => commit(edit.moveMatchEdge(project, match.id, "start", time)))}>Match starts here</button>
-              <button onClick={() => attempt(() => commit(edit.moveMatchEdge(project, match.id, "end", time)))}>Match ends here</button>
-              <button onClick={() => { player.current?.pause(); setCourt(activeCourt?.corners ?? []); }}>{activeCourt ? "Adjust court" : "Mark court"}</button>
-              <button onClick={() => { commit({ ...project, matches: project.matches.filter((m) => m.id !== match.id) }); selectMatch(null); }}>Delete match</button>
-            </div>
-            {rally && (
-              <div className="selected-rally">
-                <div className="row wrap">
-                  <button onClick={run("i")}>Serve here <kbd>I</kbd></button>
-                  <button onClick={run("o")}>End here <kbd>O</kbd></button>
-                  <button onClick={run("x")}>Split <kbd>X</kbd></button>
-                  <button onClick={run("m")}>Merge <kbd>M</kbd></button>
-                  <button onClick={run("t")}>Side <kbd>T</kbd></button>
-                  <button onClick={run("f")}>{rally.flagged ? "Unflag" : "Flag"} <kbd>F</kbd></button>
-                  <button onClick={run("r")}>{rally.noPoint ? "Counts" : "No point"} <kbd>R</kbd></button>
-                  <button onClick={run("delete")}>Delete <kbd>Del</kbd></button>
-                </div>
-              </div>
+      <aside>
+        {!match ? (
+          <div className="settings">
+            <h2>Whole day <small>{edit.clock(day)}</small></h2>
+            {!project.matches.length ? (
+              <>
+                <p className="hint">{day ? "Create the first match, then find its rallies. It covers the whole day until you add the next one." : "Add your videos first."}</p>
+                <button className="with-icon primary" disabled={!day} onClick={() => attempt(newMatch)}><Icon name="plus" />Create the first match</button>
+              </>
+            ) : (
+              <>
+                <p className="hint">Go to where a match starts or ends, then:</p>
+                <button className="with-icon" onClick={() => attempt(newMatch)}><Icon name="plus" />New match at the playhead</button>
+                {before && <button className="with-icon" onClick={() => attempt(() => commit(edit.moveMatchEdge(project, before.id, "end", time)))}><Icon name="endHere" />End {before.name || "the match"} here</button>}
+                {after && <button className="with-icon" onClick={() => attempt(() => commit(edit.moveMatchEdge(project, after.id, "start", time)))}><Icon name="serveHere" />Start {after.name || "the match"} here</button>}
+              </>
             )}
-            {match.rallies.length ? <RallyList match={match} selected={rallyId} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} />
-              : <p className="hint">No rallies yet. Mark the court, then click Find rallies. To mark them yourself, press S when the server hits the ball and D when the ball is dead.</p>}
+          </div>
+        ) : panel === "settings" ? (
+          <MatchSettings match={match} hasCourt={!!activeCourt} onChange={setMatch} onClose={() => setPanel("rallies")} onCourt={markCourt}
+            onStart={() => attempt(() => commit(edit.moveMatchEdge(project, match.id, "start", time)))}
+            onEnd={() => attempt(() => commit(edit.moveMatchEdge(project, match.id, "end", time)))}
+            onDelete={() => { commit({ ...project, matches: project.matches.filter((m) => m.id !== match.id) }); selectMatch(null); setNote(`${match.name || "The match"} was deleted. Undo brings it back.`); }} />
+        ) : match.rallies.length ? (
+          <>
+            {rally ? <RallyTools match={match} rally={rally} run={run} onSide={setSide} /> : <p className="hint tools">Select a rally to change it, or press ↓ for the next one.</p>}
+            <RallyList match={match} selected={rallyId} onlyFlagged={onlyFlagged} onOnlyFlagged={setOnlyFlagged} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} />
           </>
         ) : (
-          <>
-            <p className="hint">Rallies appear here once a match is selected.</p>
-            {before && <button onClick={() => attempt(() => commit(edit.moveMatchEdge(project, before.id, "end", time)))}>End {before.name || "the match"} at the playhead</button>}
-            {after && <button onClick={() => attempt(() => commit(edit.moveMatchEdge(project, after.id, "start", time)))}>Start {after.name || "the match"} at the playhead</button>}
-          </>
+          <div className="settings">
+            <h2>No rallies yet</h2>
+            <p className="hint">{activeCourt ? "The court is marked. Now let RallyCut find the rallies." : "First mark the court: its corners are needed to find the rallies."}</p>
+            {activeCourt
+              ? <button className="with-icon primary" onClick={openFind("simple")}><Icon name="find" />Find rallies</button>
+              : <button className="with-icon primary" disabled={!hereReady} onClick={markCourt}><Icon name="court" />Mark court</button>}
+            <p className="hint">To mark them yourself, press <kbd>S</kbd> when the server hits the ball and <kbd>D</kbd> when the ball is dead.</p>
+          </div>
         )}
       </aside>
 
@@ -447,14 +465,33 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
           ))}
         </div>
       )}
-      {help && (
-        <div className="help">
+
+      {dialog === "shortcuts" && (
+        <Dialog title="Keyboard shortcuts" onClose={() => setDialog(null)}>
           <dl>{KEYS.map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>
-          <p>On the timeline, scroll to zoom, hold Shift to move sideways, and drag a rally's edges to adjust it.</p>
-        </div>
+          <p className="hint">On the timeline, scroll to zoom, hold Shift to move sideways, and drag a rally's edges to adjust it.</p>
+        </Dialog>
+      )}
+      {dialog === "videos" && (
+        <Dialog title="Video files" onClose={() => setDialog(null)}>
+          {project.sources.map((s, i) => {
+            const job = jobs.findLast((j) => j.kind === "preview" && j.target === s.id);
+            const failed = !previews[s.id] && (job?.status === "failed" || job?.status === "cancelled");
+            return (
+              <div key={s.id} className="source" title={s.path}>
+                <span>{base(s.path)}<small>{edit.clock(s.duration)}, {s.height}p {Math.round(s.fpsNum / s.fpsDen)} fps, {previews[s.id] ? "preview ready" : job?.status === "running" ? `preview ${Math.floor(job.progress * 100)}%` : failed ? "no preview" : "preview waiting"}</small></span>
+                {failed && <button onClick={() => api.buildPreviews(path, [s]).then(refresh)}>Retry</button>}
+                <IconButton icon="trash" name="Remove" tip="left" onClick={() => removeSource(i)} />
+              </div>
+            );
+          })}
+          {note && <p className="notice" role="alert">{note}</p>}
+          <button className="with-icon" onClick={addVideos}><Icon name="plus" />Add videos</button>
+        </Dialog>
       )}
       {detecting && match && (
         <DetectDialog path={path} project={project} match={match} job={jobs.findLast((j) => j.kind === "detect" && j.target === match.id)}
+          details={detecting === "details"} onMarkCourt={markCourt}
           onStarted={refresh} onUse={(r) => { setMatch(edit.useDetected(match, r)); setRallyId(null); }} onAdd={(r) => setMatch(edit.addDetected(match, r))} onGo={seek} onClose={() => setDetecting(false)} />
       )}
       {exporting && match && <ExportDialog project={project} match={match} onMargins={(margins) => commit({ ...project, margins })} onClose={() => setExporting(false)} />}

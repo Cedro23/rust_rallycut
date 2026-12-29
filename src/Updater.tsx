@@ -3,18 +3,36 @@ import type { Update } from "@tauri-apps/plugin-updater";
 import { useEffect, useState } from "react";
 import { api, message } from "./api";
 
+const CHECK = "rallycut:check-for-update";
+export const checkForUpdate = () => { window.dispatchEvent(new Event(CHECK)); };
+
 /** Offers a newer version when there is one. Nothing is installed without a click. */
 export function Updater({ beforeInstall }: { beforeInstall: () => Promise<void> }) {
   const [update, setUpdate] = useState<Update | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [news, setNews] = useState("");
 
   useEffect(() => {
-    if (!isTauri() || import.meta.env.DEV) return;
-    // Being offline is no reason to bother anyone.
-    import("@tauri-apps/plugin-updater").then((u) => u.check()).then((u) => u && setUpdate(u), () => undefined);
+    const installed = isTauri() && !import.meta.env.DEV;
+    const check = async () => {
+      if (!installed) return false;
+      const found = await (await import("@tauri-apps/plugin-updater")).check();
+      if (found) setUpdate(found);
+      return !!found;
+    };
+    // At startup, being offline is no reason to bother anyone.
+    check().catch(() => undefined);
+    const asked = () => {
+      setNews("Checking for updates…");
+      check().then((found) => setNews(found ? "" : installed ? "You have the latest version." : "Only the installed app can update itself."), () => setNews("Couldn't check for updates. Are you online?"));
+    };
+    window.addEventListener(CHECK, asked);
+    return () => window.removeEventListener(CHECK, asked);
   }, []);
-  if (!update) return null;
+  if (!update) {
+    return news ? <div className="update" role="status"><div className="row between"><span>{news}</span><button onClick={() => setNews("")}>OK</button></div></div> : null;
+  }
 
   const install = async () => {
     try {
