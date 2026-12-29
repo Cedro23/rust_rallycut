@@ -14,7 +14,7 @@ fn main() {
         let aspect = s.width as f64 / s.height as f64;
         let cam = detect::Camera::from_court(&m.courts[0].corners, aspect).unwrap();
         let (t0, frames, whistles) = cues::load(s, &v, m.start, m.end).unwrap();
-        let ready: Vec<_> = cues::ready(&frames, aspect, &|_| &cam).into_iter().map(|r| cues::Ready { from: r.from + t0, to: r.to + t0 }).collect();
+        let ready: Vec<_> = cues::ready(&frames, aspect, &|_| &cam).into_iter().map(|r| r.later(t0)).collect();
         println!("people per picture {:.1}", frames.iter().map(Vec::len).sum::<usize>() as f64 / frames.len() as f64);
         println!("ready {:?}", ready.iter().map(|r| (r.from, r.to)).collect::<Vec<_>>());
         println!("{} whistles, ours {:?}", whistles.len(), cues::ours(&whistles, &ready).iter().map(|w| (w.from * 10.0).round() / 10.0).collect::<Vec<_>>());

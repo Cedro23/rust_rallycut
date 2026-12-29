@@ -14,10 +14,12 @@ fn main() {
         let fps = rallycut_core::ball::fps(s);
         let cues = cues::load(s, &preview::path_for(path, s), m.start, m.end).map(|(c0, people, whistles)| {
             let camera = |t: f64| cams.iter().rev().find(|(from, _)| *from <= t + c0 - t0).map_or(&cams[0].1, |(_, c)| c);
-            let ready: Vec<_> = cues::ready(&people, aspect, &camera).into_iter().map(|r| cues::Ready { from: r.from + c0, to: r.to + c0 }).collect();
+            let ready: Vec<_> = cues::ready(&people, aspect, &camera).into_iter().map(|r| r.later(c0)).filter(|r| r.to > m.start && r.to < m.end).collect();
             let whistles = cues::ours(&whistles, &ready);
             println!("teams ready {} times, {} whistles", ready.len(), whistles.len());
-            cues::Cues { ready, whistles }.since(t0)
+            let c = cues::Cues { ready, whistles };
+            println!("sure moments {:.1?}", c.ready.iter().filter(|r| c.sure(r)).map(|r| r.to).collect::<Vec<_>>());
+            c.since(t0)
         }).unwrap_or_default();
         let found: Vec<_> = detect::find(&frames, fps, &cams, threshold, &cues).iter().map(|f| f.rally(String::new(), t0, threshold)).collect();
         let st = detect::compare(&found, &m.rallies);

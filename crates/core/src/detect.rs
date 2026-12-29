@@ -716,7 +716,7 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
     }
     // The ball is often lost behind the net at a far serve. When everyone was
     // waiting, the first flight that follows is taken as a serve anyway.
-    for r in &cues.ready {
+    for r in cues.ready.iter().filter(|r| cues.sure(r)) {
         let near = |f: &Flight| (-1.0..2.5).contains(&(f.t0 - r.to));
         if play.iter().zip(&serves).any(|(f, s)| near(f) && s.score >= 0.25) {
             continue;
@@ -743,7 +743,7 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
                 continue;
             }
             // The teams are already waiting for the next serve.
-            if cues.ready.iter().any(|r| r.from > f.t0 + 2.0 && r.from < g.t0 - 0.5) {
+            if cues.ready.iter().any(|r| r.firm && r.from > f.t0 + 2.0 && r.from < g.t0 - 0.5) {
                 break;
             }
             if last.b[2] < 0.25 && last.error < 3.0 {
@@ -788,18 +788,18 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
         let score = 2.0 * s.score - if s.score == WEAK { 0.5 } else { 0.0 } + live.min(2.0) / 3.0 + 0.22 * (live - 2.0).max(0.0) + 0.3 * crossings.min(3) as f64;
         // First seen well into the rally: it began when the players started moving.
         let mut s = s;
-        if let Some(r) = cues.ready_for(f.t0 - s.back).filter(|r| s.toss < 0.4 && f.t0 - s.back - r.to > 1.3) {
+        if let Some(r) = cues.ready_for(f.t0 - s.back).filter(|r| r.firm && s.toss < 0.4 && f.t0 - s.back - r.to > 1.3) {
             s.back = f.t0 - (r.to - 0.3);
         }
-        let ready = cues.ready_for(f.t0 - s.back).is_some();
+        let ready = cues.ready_for(f.t0 - s.back);
         let whistled = cues.whistled(f.t0 - s.back);
-        let score = score + if ready { 0.5 } else { 0.0 } + if whistled { 0.25 } else { 0.0 };
+        let score = score + ready.map_or(0.0, |r| if r.firm { 0.5 } else { 0.2 }) + if whistled { 0.25 } else { 0.0 };
         found.push(Found {
             serve: f.t0 - s.back,
             dead: end + fall.clamp(0.0, 0.9) + 0.25,
             score,
             side: if s.far { Side::Far } else { Side::Near },
-            alone: !ready && !whistled,
+            alone: ready.is_none() && !whistled,
         });
     }
     // The best set of rallies with a real pause between them.

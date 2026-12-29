@@ -108,7 +108,17 @@ fn a_serve_hidden_from_view_is_found_when_the_teams_were_waiting() {
     film(&mut v, &cam, 12.6, 13.4, [4.0, 7.0, 2.3], [3.0, 5.0, 0.6]);
     let search = |cues: &Cues| find(&v, FPS, &[(0.0, cam.clone())], DEFAULT_THRESHOLD, cues);
     assert!(search(&Cues::default()).is_empty());
-    let found = search(&Cues { ready: vec![Ready { from: 5.0, to: 10.5 }], whistles: vec![] });
+    let found = search(&Cues { ready: vec![Ready { from: 5.0, to: 10.5, firm: true }], whistles: vec![] });
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!((found[0].serve - 10.0).abs() < 0.8, "{found:#?}");
+}
+
+#[test]
+fn players_standing_in_a_break_dont_make_a_rally() {
+    let cam = Camera::from_court(&COURT, 16.0 / 9.0).unwrap();
+    let mut v = vec![Frame::default(); (40.0 * FPS) as usize];
+    film(&mut v, &cam, 11.4, 12.6, [5.0, 3.0, 0.8], [4.0, 7.0, 2.3]);
+    film(&mut v, &cam, 12.6, 13.4, [4.0, 7.0, 2.3], [3.0, 5.0, 0.6]);
+    let short = Cues { ready: vec![Ready { from: 9.0, to: 10.5, firm: false }], whistles: vec![] };
+    assert!(find(&v, FPS, &[(0.0, cam)], DEFAULT_THRESHOLD, &short).is_empty());
 }

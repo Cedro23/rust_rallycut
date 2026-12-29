@@ -151,7 +151,7 @@ export function longGaps(m: Match): Map<string, number> {
 export function openMoments(m: Match, waiting: number[]): Map<string, number[]> {
   const out = new Map<string, number[]>();
   for (const t of waiting) {
-    if (t < m.start || t > m.end || m.rallies.some((r) => r.serve - 4 < t && t < r.dead + 5)) continue;
+    if (t < m.start || t > m.end || m.rallies.some((r) => r.serve - 4 < t && t < r.dead + 2)) continue;
     const next = m.rallies.find((r) => r.serve > t)?.id ?? "";
     out.set(next, [...(out.get(next) ?? []), t]);
   }

@@ -21,6 +21,9 @@ pub struct Ready {
     pub from: f64,
     /// When they start moving, about when the ball is served.
     pub to: f64,
+    /// Long enough, with both teams on the court. Shorter moments also happen
+    /// between rallies and in breaks.
+    pub firm: bool,
 }
 
 #[derive(Default, Clone, Debug)]
@@ -35,10 +38,23 @@ const STILL: f64 = 0.1;
 /// People that have to be on the court.
 const PLAYERS: usize = 6;
 const LONG_ENOUGH: f64 = 1.5;
+const FIRM: f64 = 3.0;
+/// Players on each side of the net in a firm moment.
+const EACH_SIDE: usize = 3;
 /// Seconds between the referee's whistle and the serve.
 pub const WHISTLE_BEFORE: std::ops::Range<f64> = 0.8..8.0;
 
+impl Ready {
+    pub fn later(&self, by: f64) -> Ready {
+        Ready { from: self.from + by, to: self.to + by, ..*self }
+    }
+}
+
 impl Cues {
+    /// The teams were clearly waiting for a serve: a firm moment, with a whistle if this referee uses one.
+    pub fn sure(&self, r: &Ready) -> bool {
+        r.firm && (self.whistles.is_empty() || self.whistled(r.to))
+    }
     /// The waiting moment that a serve at this time ends.
     pub fn ready_for(&self, serve: f64) -> Option<&Ready> {
         self.ready.iter().filter(|r| (-2.0..2.5).contains(&(serve - r.to))).min_by(|a, b| (serve - a.to).abs().total_cmp(&(serve - b.to).abs()))
@@ -49,7 +65,7 @@ impl Cues {
     /// The same cues with times counted from `t0`.
     pub fn since(&self, t0: f64) -> Cues {
         Cues {
-            ready: self.ready.iter().map(|r| Ready { from: r.from - t0, to: r.to - t0 }).collect(),
+            ready: self.ready.iter().map(|r| r.later(-t0)).collect(),
             whistles: self.whistles.iter().map(|w| Whistle { from: w.from - t0, to: w.to - t0, ..*w }).collect(),
         }
     }
@@ -62,11 +78,14 @@ pub fn on_court(cam: &Camera, p: &Person) -> bool {
 
 /// `frames` are twice a second, the first one at time 0.
 pub fn ready<'a>(frames: &[Vec<Person>], aspect: f64, camera: &dyn Fn(f64) -> &'a Camera) -> Vec<Ready> {
-    // Feet in the picture, in units of its height, and body height.
-    let players: Vec<Vec<[f64; 3]>> = frames.iter().enumerate().map(|(i, f)| {
+    // Feet in the picture, in units of its height, body height, and metres from the near end line.
+    let players: Vec<Vec<[f64; 4]>> = frames.iter().enumerate().map(|(i, f)| {
         let cam = camera(i as f64 / people::RATE);
         f.iter().filter(|p| p[4] > 0.3 && on_court(cam, p))
-            .map(|p| [(p[0] + p[2] / 2.0) as f64 * aspect, (p[1] + p[3]) as f64, (p[3] as f64).max(0.011)])
+            .map(|p| {
+                let (x, y) = ((p[0] + p[2] / 2.0) as f64, (p[1] + p[3]) as f64);
+                [x * aspect, y, (p[3] as f64).max(0.011), cam.floor(x, y).map_or(0.0, |f| f[1])]
+            })
             .collect()
     }).collect();
     let moved: Vec<f64> = (0..players.len()).map(|i| {
@@ -94,9 +113,14 @@ pub fn ready<'a>(frames: &[Vec<Person>], aspect: f64, camera: &dyn Fn(f64) -> &'
         while let Some(next) = (j + 1..(j + 3).min(still.len())).find(|k| still[*k]) {
             j = next;
         }
-        let r = Ready { from: i as f64 / people::RATE, to: j as f64 / people::RATE };
-        if r.to - r.from >= LONG_ENOUGH {
-            out.push(r);
+        let (from, to) = (i as f64 / people::RATE, j as f64 / people::RATE);
+        if to - from >= LONG_ENOUGH {
+            let mut fewest: Vec<usize> = players[i..=j].iter().map(|p| {
+                let near = p.iter().filter(|q| q[3] < 9.0).count();
+                near.min(p.len() - near)
+            }).collect();
+            fewest.sort();
+            out.push(Ready { from, to, firm: to - from >= FIRM && fewest[fewest.len() / 2] >= EACH_SIDE });
         }
         i = j + 1;
     }
@@ -192,7 +216,7 @@ mod tests {
 
     #[test]
     fn our_whistle_is_the_one_before_our_serves() {
-        let ready: Vec<Ready> = (1..11).map(|i| Ready { from: i as f64 * 20.0 - 5.0, to: i as f64 * 20.0 }).collect();
+        let ready: Vec<Ready> = (1..11).map(|i| Ready { from: i as f64 * 20.0 - 5.0, to: i as f64 * 20.0, firm: true }).collect();
         let whistle = |t: f64, pitch: f32| Whistle { from: t, to: t + 0.8, pitch, level: -18.0 };
         let mut all: Vec<Whistle> = ready.iter().map(|r| whistle(r.to - 3.0, 2900.0)).collect();
         all.extend((0..12).map(|i| whistle(i as f64 * 17.3, 3300.0)));

@@ -198,8 +198,7 @@ fn match_cues(a: &DetectArg, cams: &[(f64, detect::Camera)]) -> Result<Option<Cu
         let camera = |t: f64| cams.iter().rev().find(|(c, _)| *c <= t + t0 + offset).map_or(&cams[0].1, |(_, c)| c);
         let aspect = s.width as f64 / s.height.max(1) as f64;
         let inside = |r: &cues::Ready| r.to > from && r.to < to;
-        ready.extend(cues::ready(&frames, aspect, &camera).into_iter().map(|r| cues::Ready { from: r.from + t0, to: r.to + t0 }).filter(inside)
-            .map(|r| cues::Ready { from: r.from + offset, to: r.to + offset }));
+        ready.extend(cues::ready(&frames, aspect, &camera).into_iter().map(|r| r.later(t0)).filter(inside).map(|r| r.later(offset)));
         whistles.extend(heard.into_iter().map(|w| sound::Whistle { from: w.from + offset, to: w.to + offset, ..w }));
     }
     let whistles = cues::ours(&whistles, &ready);
@@ -238,9 +237,9 @@ fn detected(a: &DetectArg) -> Result<Detected, String> {
         }
     }
     let waiting = with.ready.iter()
-        .filter(|r| if with.whistles.is_empty() { r.to - r.from >= 2.5 } else { with.whistled(r.to) })
+        .filter(|r| with.sure(r))
         .map(|r| r.to)
-        .filter(|t| !rallies.iter().any(|r| r.serve - 4.0 < *t && *t < r.dead + 5.0))
+        .filter(|t| !rallies.iter().any(|r| r.serve - 4.0 < *t && *t < r.dead + 2.0))
         .collect();
     let mut camera_moved = Vec::new();
     for (i, c) in m.courts.iter().enumerate() {
