@@ -359,7 +359,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
         <IconButton icon="undo" name="Undo" shortcut="Ctrl Z" onClick={undo} disabled={!history.past.length} />
         <IconButton icon="redo" name="Redo" shortcut="Ctrl Y" onClick={redo} disabled={!history.future.length} />
         <button className="with-icon strong" disabled={!match} onClick={openFind("simple")}><Icon name="find" />Find rallies</button>
-        <button className="with-icon primary" disabled={!match?.rallies.length} onClick={() => { player.current?.pause(); setExporting(true); }}><Icon name="export" />Export match</button>
+        <button className="with-icon primary" disabled={!match?.rallies.some((r) => !r.noPoint)} onClick={() => { player.current?.pause(); setExporting(true); }}><Icon name="export" />Export match</button>
         <IconButton icon="more" name="More" className="menu-button" aria-expanded={menu} onClick={() => setMenu((m) => !m)} />
         {menu && (
           <div className="menu">

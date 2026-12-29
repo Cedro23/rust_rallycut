@@ -117,3 +117,9 @@ it("points to moments when the teams were ready and nothing is marked", () => {
   expect(e.openMoments(m, [9, 15, 40, 58, 62, 90, 500])).toEqual(new Map([[b, [40]], ["", [90]]]));
   expect(e.openMoments(m, [2]).get(a)).toEqual([2]);
 });
+
+it("leaves rallies without a point out of the video", () => {
+  const m = withRallies([10, 20], [40, 50], [70, 80]);
+  const n = e.toggleNoPoint(m, m.rallies[1].id);
+  expect(e.clips(n, { before: 2, after: 1 }).map((c) => c.start)).toEqual([8, 68]);
+});

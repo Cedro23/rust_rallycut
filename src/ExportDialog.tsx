@@ -27,6 +27,7 @@ export function ExportDialog({ project, match, onMargins, onClose }: {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const flagged = match.rallies.filter((r) => r.flagged).length;
+  const without = match.rallies.filter((r) => r.noPoint).length;
   const source = project.sources[0];
   const fps = source.fpsNum / source.fpsDen;
 
@@ -65,7 +66,7 @@ export function ExportDialog({ project, match, onMargins, onClose }: {
       )}
       {info && (
         <>
-          <p>{match.rallies.length} rallies, {clock(info.duration)} of video.</p>
+          <p>{match.rallies.length - without} rallies, {clock(info.duration)} of video.{without > 0 && ` ${without} "no point" ${without === 1 ? "rally is" : "rallies are"} left out.`}</p>
           <div className="chapters">
             <pre>{info.text}</pre>
             <button onClick={() => navigator.clipboard.writeText(info.text).then(() => setCopied(true), () => setError("Couldn't copy the chapters."))}>

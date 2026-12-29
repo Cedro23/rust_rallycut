@@ -104,6 +104,8 @@ fn close_rallies_are_joined_and_sets_are_kept_apart() {
     assert_eq!(m.clips(margins), [Clip { start: 8.0, end: 17.5, set: 1 }]);
     m.set_starts = vec![13.0];
     assert_eq!(m.clips(margins), [Clip { start: 8.0, end: 13.5, set: 1 }, Clip { start: 13.5, end: 17.5, set: 2 }]);
+    m.rallies[1].no_point = true;
+    assert_eq!(m.clips(margins), [Clip { start: 8.0, end: 13.5, set: 1 }]);
 }
 
 #[test]

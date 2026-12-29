@@ -121,8 +121,9 @@ impl Match {
 
     /// Clips with margins applied. Overlapping ones are joined so that no
     /// footage is ever shown twice.
+    /// Rallies without a point are left out, because nothing in the video explains them yet.
     pub fn clips(&self, m: Margins) -> Vec<Clip> {
-        let mut rallies: Vec<&Rally> = self.rallies.iter().filter(|r| r.dead > r.serve).collect();
+        let mut rallies: Vec<&Rally> = self.rallies.iter().filter(|r| r.dead > r.serve && !r.no_point).collect();
         rallies.sort_by(|a, b| a.serve.total_cmp(&b.serve));
         let mut out: Vec<Clip> = Vec::new();
         for r in rallies {

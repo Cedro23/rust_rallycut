@@ -186,7 +186,7 @@ export function describe(m: Match, d: Detected, threshold: number, version: stri
 /** What the exported video keeps. Same rule as Match::clips in project.rs. */
 export function clips(m: Match, g: Margins): { start: number; end: number; set: number }[] {
   const out: { start: number; end: number; set: number }[] = [];
-  for (const r of m.rallies) {
+  for (const r of m.rallies.filter((r) => !r.noPoint)) {
     let start = Math.max(r.serve - g.before, m.start);
     const end = Math.min(r.dead + g.after, m.end);
     const set = setOf(m, r.serve);

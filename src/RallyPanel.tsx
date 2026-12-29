@@ -40,7 +40,7 @@ export function RallyTools({ match, rally, run, onSide, onScore }: {
             ))}
           </span>
         </div>
-        <label className="check"><input type="checkbox" checked={!!rally.noPoint} onChange={(e) => { run("r")(); e.target.blur(); }} /> No point</label>
+        <label className="check" title="Doesn't count for the score, and is left out of the video (R)"><input type="checkbox" checked={!!rally.noPoint} onChange={(e) => { run("r")(); e.target.blur(); }} /> No point</label>
       </div>
       {number === 1 && (
         <div className="row before" role="group" aria-label="Score before this rally">
