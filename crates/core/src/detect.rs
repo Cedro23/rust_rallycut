@@ -22,6 +22,10 @@ const REST: f64 = 8.5;
 /// Longest time the ball can be out of sight within a rally.
 const GAP: f64 = 1.7;
 const GAP_ABOVE: f64 = 3.2;
+/// At the end of a rally, flights shorter than this that come after a pause
+/// longer than `TAIL_GAP` are glimpses of a ball nobody is playing any more.
+const TAIL: f64 = 0.45;
+const TAIL_GAP: f64 = 0.7;
 pub const DEFAULT_THRESHOLD: f64 = 1.0;
 /// Rallies this far above the threshold need no checking.
 const SURE: f64 = 0.6;
@@ -697,6 +701,7 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
         let (mut last, mut end) = (*f, f.t1);
         let mut side = f.b[1] > NET;
         let (mut crossings, mut live) = (0, f.length());
+        let mut history = vec![(*f, crossings, live)];
         for (k, g) in play.iter().enumerate().skip(i + 1) {
             if g.t0 < end - 0.12 {
                 continue;
@@ -721,7 +726,21 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
             }
             live += g.length();
             (last, end) = (*g, g.t1);
+            history.push((*g, crossings, live));
         }
+        // Drop scattered glimpses from the end, one run of close flights at a time.
+        while history.len() > 1 {
+            let mut k = history.len() - 1;
+            while k > 0 && history[k].0.t0 - history[k - 1].0.t1 <= TAIL_GAP {
+                k -= 1;
+            }
+            if k == 0 || history[k..].iter().any(|h| h.0.length() >= TAIL) {
+                break;
+            }
+            history.truncate(k);
+        }
+        (last, crossings, live) = history[history.len() - 1];
+        end = last.t1;
         // Let the ball finish falling after it was last seen.
         let vz = last.final_vz();
         let fall = (vz + (vz * vz + 2.0 * G * (last.b[2] - 0.1).max(0.0)).sqrt()) / G;

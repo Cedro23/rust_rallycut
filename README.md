@@ -30,7 +30,7 @@ To publish a version, change the version number in `package.json`, `src-tauri/ta
 5. Go through the rallies with the up and down arrows, starting with the "To check" list. Fix, delete or add rallies where needed (**S** at the serve, **D** when the ball is dead). The list also points out unusually long gaps, where a rally may have been missed. Press **N** at the first rally of each new set.
 6. Export. The chapters for the YouTube description are saved next to the video.
 
-The menu at the top right has the video files, the list of keys, and the detection details. Changes are saved automatically, and your original videos are never modified.
+The menu at the top right has the video files, the list of keys, and how accurate the search was. Changes are saved automatically, and your original videos are never modified.
 
 Previews are kept in a `..._previews` folder next to the project file. Delete it when you're done with a day: it is made again if needed. During an export, allow about twice the size of the finished video in free space.
 

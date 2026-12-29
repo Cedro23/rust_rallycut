@@ -17,7 +17,7 @@ export function MatchSettings({ match, hasCourt, onChange, onStart, onEnd, onCou
   );
   return (
     <div className="settings">
-      <div className="row between"><h2>Match settings</h2><IconButton icon="close" name="Close" tip="left" onClick={onClose} /></div>
+      <div className="row between"><h2>Match settings</h2><IconButton icon="close" name="Close" onClick={onClose} /></div>
       <div className="fields">
         <label className="wide">Match name<input value={match.name} onChange={(e) => onChange({ ...match, name: e.target.value })} /></label>
         {team("teamA", "Team A", "AAA")}

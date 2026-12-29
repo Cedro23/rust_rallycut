@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import { useRef, type ButtonHTMLAttributes } from "react";
 
 const PATHS = {
   back: "M15 5l-7 7 7 7",
@@ -42,12 +42,22 @@ export function IconButton({ icon, name, shortcut, tip = "below", className = ""
   icon: IconName;
   name: string;
   shortcut?: string;
-  tip?: "below" | "above" | "left";
+  tip?: "below" | "above";
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "name">) {
+  const label = useRef<HTMLSpanElement>(null);
+  // Moves the label sideways when it would stick out of the window.
+  const place = () => {
+    const l = label.current;
+    if (!l) return;
+    l.style.marginLeft = "0px";
+    const { left, right } = l.getBoundingClientRect();
+    const by = left < 8 ? 8 - left : Math.min(0, document.documentElement.clientWidth - 8 - right);
+    l.style.marginLeft = `${by}px`;
+  };
   return (
-    <button {...rest} className={`icon-button ${className}`} aria-label={name} aria-keyshortcuts={shortcut}>
+    <button {...rest} onPointerEnter={place} onFocus={place} className={`icon-button ${className}`} aria-label={name} aria-keyshortcuts={shortcut}>
       <Icon name={icon} />
-      <span className={`tip ${tip}`} aria-hidden="true">{name}{shortcut && <kbd>{shortcut}</kbd>}</span>
+      <span ref={label} className={`tip ${tip}`} aria-hidden="true">{name}{shortcut && <kbd>{shortcut}</kbd>}</span>
     </button>
   );
 }

@@ -343,12 +343,12 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
         <IconButton icon="redo" name="Redo" shortcut="Ctrl Y" onClick={redo} disabled={!history.future.length} />
         <button className="with-icon strong" disabled={!match} onClick={openFind("simple")}><Icon name="find" />Find rallies</button>
         <button className="with-icon primary" disabled={!match?.rallies.length} onClick={() => { player.current?.pause(); setExporting(true); }}><Icon name="export" />Export match</button>
-        <IconButton icon="more" name="More" tip="left" className="menu-button" aria-expanded={menu} onClick={() => setMenu((m) => !m)} />
+        <IconButton icon="more" name="More" className="menu-button" aria-expanded={menu} onClick={() => setMenu((m) => !m)} />
         {menu && (
           <div className="menu">
             {menuItem("film", "Video files", `${project.sources.length} ${project.sources.length === 1 ? "file" : "files"}${waiting ? `, ${waiting} without a preview yet` : ""}`, () => setDialog("videos"))}
             {menuItem("keyboard", "Keyboard shortcuts", "Every key on one page", () => setDialog("shortcuts"))}
-            {menuItem("details", "Detection details", "Sensitivity, comparison and report", openFind("details"), !match)}
+            {menuItem("details", "Search accuracy", "Comparison with your list, and report", openFind("details"), !match)}
             {menuItem("update", "Check for updates", `You have version ${version}`, checkForUpdate)}
           </div>
         )}
@@ -481,7 +481,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
               <div key={s.id} className="source" title={s.path}>
                 <span>{base(s.path)}<small>{edit.clock(s.duration)}, {s.height}p {Math.round(s.fpsNum / s.fpsDen)} fps, {previews[s.id] ? "preview ready" : job?.status === "running" ? `preview ${Math.floor(job.progress * 100)}%` : failed ? "no preview" : "preview waiting"}</small></span>
                 {failed && <button onClick={() => api.buildPreviews(path, [s]).then(refresh)}>Retry</button>}
-                <IconButton icon="trash" name="Remove" tip="left" onClick={() => removeSource(i)} />
+                <IconButton icon="trash" name="Remove" onClick={() => removeSource(i)} />
               </div>
             );
           })}

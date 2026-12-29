@@ -19,7 +19,7 @@ export function RallyTools({ match, rally, run, onSide }: {
     <section className="tools" aria-label="Selected rally">
       <div className="row between">
         <h2>Rally {number} <small>Set {set}</small></h2>
-        <IconButton icon="trash" name="Delete" shortcut="Del" tip="left" className="danger" onClick={run("delete")} />
+        <IconButton icon="trash" name="Delete" shortcut="Del" className="danger" onClick={run("delete")} />
       </div>
       <div className="row toolbar">
         {tool("serveHere", "Serve here", "i")}
