@@ -25,7 +25,7 @@ fn levels(path: &Path) -> Vec<f64> {
 }
 
 fn rally(serve: f64, dead: f64) -> Rally {
-    Rally { id: format!("{serve}"), serve, dead, serving: None, origin: Origin::Manual, confidence: None, flagged: false, no_point: false, score_before: None }
+    Rally { id: format!("{serve}"), serve, dead, serving: None, origin: Origin::Manual, confidence: None, flagged: false, no_point: false, how: None, score_before: None }
 }
 
 fn project(dir: &Path) -> Project {
@@ -42,7 +42,7 @@ fn project(dir: &Path) -> Project {
             set_starts: vec![14.0],
             swapped_sets: vec![],
             // The second rally runs across the two files.
-            rallies: vec![rally(3.0, 4.0), rally(9.0, 11.0), rally(16.0, 17.0)],
+            rallies: vec![Rally { how: Some("ace".into()), ..rally(3.0, 4.0) }, rally(9.0, 11.0), rally(16.0, 17.0)],
             courts: vec![],
         }],
         margins: Margins { before: 1.0, after: 1.0 },

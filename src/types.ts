@@ -1,5 +1,7 @@
 // Mirrors crates/core/src/project.rs. Times are seconds on the day timeline.
 export type Side = "near" | "far";
+/** How a point was won. */
+export type How = "ace" | "serveError" | "attack" | "block" | "error";
 
 export interface Source {
   id: string;
@@ -22,6 +24,8 @@ export interface Rally {
   flagged: boolean;
   /** Replayed, or nobody scored. Missing in projects from version 0.1. */
   noPoint?: boolean;
+  /** Confirmed by the user. */
+  how?: How | null;
   /** On the first rally of a set whose beginning wasn't filmed: the score before it, near side first. */
   scoreBefore?: [number, number] | null;
 }

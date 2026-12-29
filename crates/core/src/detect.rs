@@ -971,7 +971,7 @@ impl Found {
             origin: Origin::Auto,
             confidence: Some((self.score / 3.0).min(1.0)),
             flagged: self.score < threshold + SURE,
-            no_point: false, score_before: None,
+            no_point: false, how: None, score_before: None,
         }
     }
 }

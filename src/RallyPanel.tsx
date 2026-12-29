@@ -1,9 +1,10 @@
 import { Fragment, memo, useEffect, useRef, useState } from "react";
 import { byTeam, names, nearTeams } from "./board";
 import { clock, longGaps, openMoments, setOf } from "./edit";
+import { choices, endings, HOW } from "./events";
 import { Icon, IconButton, type IconName } from "./Icons";
 import { scores } from "./score";
-import type { Match, Rally, Side } from "./types";
+import type { How, Match, Rally, Side } from "./types";
 
 const ARROW = { near: "▼", far: "▲" };
 
@@ -15,17 +16,19 @@ function endNames(match: Match, set: number) {
 }
 
 /** What can be done with the selected rally. */
-export function RallyTools({ match, rally, run, onSide, onScore }: {
+export function RallyTools({ match, rally, run, onSide, onScore, onHow }: {
   match: Match;
   rally: Rally;
   run: (key: string) => () => void;
   onSide: (s: Side) => void;
   /** Score before this rally, near side first. */
   onScore: (s: [number, number]) => void;
+  onHow: (h: How | null) => void;
 }) {
   const set = setOf(match, rally.serve);
   const number = match.rallies.filter((r) => setOf(match, r.serve) === set && r.serve <= rally.serve).length;
   const ends = endNames(match, set);
+  const ending = endings(match).get(rally.id);
   const tool = (icon: IconName, name: string, key: string, className = "") => (
     <IconButton icon={icon} name={name} tip="below" shortcut={key.toUpperCase()} className={className} onClick={run(key)} />
   );
@@ -52,6 +55,14 @@ export function RallyTools({ match, rally, run, onSide, onScore }: {
         <span className="grow" />
         <button className="toggle" aria-pressed={!!rally.noPoint} title="Doesn't count for the score. It's only in the video when there's a scoreboard to explain it (R)" onClick={run("r")}>No point</button>
       </div>
+      {ending && (
+        <div className="how" role="group" aria-label="How the point was won">
+          {choices(ending.won).map((h) => (
+            <button key={h} aria-pressed={ending.how === h} className={ending.suggested === h ? "suggested" : ""} title={`${HOW[h].hint}${ending.suggested === h ? ". Suggested, confirm with E" : ""}`}
+              onClick={() => onHow(ending.how === h ? null : h)}>{HOW[h].name}{ending.suggested === h && "?"}</button>
+          ))}
+        </div>
+      )}
       {number === 1 && (
         <div className="row before" role="group" aria-label="Score before this rally">
           <span className="hint" title="Only needed if the start of the set wasn't filmed.">Score before</span>
@@ -68,11 +79,15 @@ export function RallyTools({ match, rally, run, onSide, onScore }: {
   );
 }
 
-export const RallyList = memo(function RallyList({ match, selected, onlyFlagged, onOnlyFlagged, onSelect, onGo, onRemoveSet, onStartSet, onSwapEnds, waiting }: {
+export type Show = "all" | "flagged" | "suggested";
+
+export const RallyList = memo(function RallyList({ match, selected, showing, onShow, onConfirmAll, onSelect, onGo, onRemoveSet, onStartSet, onSwapEnds, waiting }: {
   match: Match;
   selected: string | null;
-  onlyFlagged: boolean;
-  onOnlyFlagged: (v: boolean) => void;
+  showing: Show;
+  onShow: (s: Show) => void;
+  /** Takes over every suggestion for how a point was won. */
+  onConfirmAll: () => void;
   onSelect: (id: string) => void;
   onGo: (t: number) => void;
   onRemoveSet: (index: number) => void;
@@ -93,9 +108,13 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
     window.addEventListener("pointerdown", close);
     return () => window.removeEventListener("pointerdown", close);
   }, [menu]);
+  const all = showing === "all";
+  const how = endings(match);
+  const suggested = match.rallies.filter((r) => how.get(r.id)?.suggested).length;
+  const shown = (r: Rally) => all || (showing === "flagged" ? r.flagged : !!how.get(r.id)?.suggested || r.id === selected);
   const gaps = longGaps(match);
   const moments = openMoments(match, waiting);
-  const hints = (before: string) => !onlyFlagged && moments.get(before)?.map((t) => (
+  const hints = (before: string) => all && moments.get(before)?.map((t) => (
     <button key={t} className="gap" onClick={() => onGo(t - 2)}>
       <Icon name="eye" size={16} /><span>Teams were ready at {clock(t - match.start)}</span><span>Missed one?</span>
     </button>
@@ -108,13 +127,17 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
   return (
     <>
       <div className="row filter" role="group" aria-label="Show">
-        <button aria-pressed={!onlyFlagged} onClick={() => onOnlyFlagged(false)}>All {match.rallies.length}</button>
-        <button aria-pressed={onlyFlagged} onClick={() => onOnlyFlagged(true)}>To check {flagged}</button>
+        <button aria-pressed={all} onClick={() => onShow("all")}>All {match.rallies.length}</button>
+        <button aria-pressed={showing === "flagged"} onClick={() => onShow("flagged")}>To check {flagged}</button>
+        <button aria-pressed={showing === "suggested"} title="Suggestions for how a point was won" onClick={() => onShow("suggested")}>Suggested {suggested}</button>
       </div>
       <div className="rallies">
-        {onlyFlagged && !flagged && <p className="hint">Nothing left to check.</p>}
+        {showing === "flagged" && !flagged && <p className="hint">Nothing left to check.</p>}
+        {showing === "suggested" && (suggested
+          ? <p className="hint confirm">Watch a rally, then press <kbd>E</kbd> if the suggestion is right.<button className="link" onClick={onConfirmAll}>Confirm all</button></p>
+          : <p className="hint">No suggestions left. The scoreboard shows what you confirmed.</p>)}
         {sets.map((rallies, i) => {
-          if (onlyFlagged && !rallies.some((r) => r.flagged)) return null;
+          if (!all && !rallies.some(shown)) return null;
           const ends = endNames(match, i + 1);
           const result = score[i]?.final ? byTeam(score[i]!.points, near[i]) : null;
           let before = byTeam(rallies[0]?.scoreBefore ?? [0, 0], near[i]);
@@ -136,7 +159,7 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
                   </div>
                 )}
               </header>
-              {!onlyFlagged && score[i]?.problem && (
+              {all && score[i]?.problem && (
                 <p className="odd">
                   {score[i]!.problem!.text}{" "}
                   {score[i]!.problem!.select && <button className="link" onClick={() => onSelect(score[i]!.problem!.select!)}>Show it</button>}
@@ -144,6 +167,7 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
                 </p>
               )}
               {rallies.map((r, n) => {
+                const ending = how.get(r.id);
                 const points = score[i]?.after.get(r.id);
                 const after = points ? byTeam(points, near[i]) : null;
                 const scored = after ? (after[0] > before[0] ? 0 : after[1] > before[1] ? 1 : null) : null;
@@ -151,16 +175,16 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
                 return (
                   <Fragment key={r.id}>
                     {hints(r.id)}
-                    {!onlyFlagged && gaps.has(r.id) && !moments.has(r.id) && (
+                    {all && gaps.has(r.id) && !moments.has(r.id) && (
                       <button className="gap" onClick={() => onGo(r.serve - gaps.get(r.id)!)}>
                         <Icon name="clock" size={16} /><span>{Math.round(gaps.get(r.id)!)} s without a rally</span><span>Missed one?</span>
                       </button>
                     )}
-                    {(!onlyFlagged || r.flagged) && (
+                    {shown(r) && (
                       <button ref={r.id === selected ? current : null} aria-pressed={r.id === selected} className={`rally-row${r.flagged ? " flagged" : ""}`} onClick={() => onSelect(r.id)}>
                         <span className="number">{n + 1}</span>
                         <span>{clock(r.serve - match.start)}</span>
-                        <span className={`side ${r.serving ?? ""}`}>{r.serving ? <><i>{ARROW[r.serving]}</i> {ends[r.serving]}</> : "Who serves?"}</span>
+                        <span className={`side ${r.serving ?? ""}`}>{r.serving ? <><i>{ARROW[r.serving]}</i> {ends[r.serving]}</> : "Who serves?"}{(ending?.how || ending?.suggested) && <em className={ending.how ? "" : "maybe"}>{HOW[(ending.how ?? ending.suggested)!].name}{!ending.how && "?"}</em>}</span>
                         {r.noPoint ? <span className="points none">no point</span> : (
                           <span className="points">{after && <><b className={scored === 0 ? "scored" : ""}>{after[0]}</b>–<b className={scored === 1 ? "scored" : ""}>{after[1]}</b></>}</span>
                         )}

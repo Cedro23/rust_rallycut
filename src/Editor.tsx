@@ -7,11 +7,12 @@ import { ExportDialog } from "./ExportDialog";
 import { Player, type PlayerHandle } from "./Player";
 import { Dialog } from "./Dialog";
 import { Icon, IconButton, type IconName } from "./Icons";
+import { confirm, endings, setHow } from "./events";
 import { BoardOverlay } from "./BoardView";
 import { ServeCue } from "./ServeCue";
 import { Sight } from "./Sight";
 import { MatchRange, MatchSettings } from "./MatchSettings";
-import { RallyList, RallyTools } from "./RallyPanel";
+import { RallyList, RallyTools, type Show } from "./RallyPanel";
 import { checkForUpdate } from "./Updater";
 import { Timeline } from "./Timeline";
 import type { Corners, Job, Match, Project, Side } from "./types";
@@ -22,7 +23,7 @@ const KEYS: [string, string][] = [
   ["Space", "Play or pause"], ["S", "Serve contact"], ["D", "Ball dead"], ["← →", "One frame"], ["Shift ← →", "One second"],
   ["J  L", "5 seconds back, forward"], ["↑ ↓", "Previous, next rally"], ["I  O", "Move the serve, the end, to the playhead"],
   ["X", "Split at the playhead"], ["M", "Merge with the next rally"], ["Delete", "Delete the rally"], ["N", "New set starts here"],
-  ["T", "Serving side"], ["F", "Flag for checking"], ["R", "Replay, no point"], ["C", "Play only the rallies"], ["+  -", "Speed"], ["V", "Mute or unmute"], ["B", "Show what RallyCut sees"], ["Ctrl Z / Y", "Undo, redo"],
+  ["T", "Serving side"], ["F", "Flag for checking"], ["R", "Replay, no point"], ["E", "Confirm how the point was won"], ["C", "Play only the rallies"], ["+  -", "Speed"], ["V", "Mute or unmute"], ["B", "Show what RallyCut sees"], ["Ctrl Z / Y", "Undo, redo"],
 ];
 const SOUND = "rallycut.sound";
 const readSound = (): { volume: number; muted: boolean } => {
@@ -57,7 +58,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const [exporting, setExporting] = useState(false);
   const [detecting, setDetecting] = useState<false | "simple" | "details">(false);
   const [panel, setPanel] = useState<"rallies" | "settings">("rallies");
-  const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const [showing, setShowing] = useState<Show>("all");
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<"videos" | "shortcuts" | null>(null);
   const player = useRef<PlayerHandle>(null);
@@ -196,8 +197,9 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
     if (m && (time < m.start || time >= m.end)) player.current?.seek(m.start);
   };
   const neighbour = (dir: 1 | -1) => {
-    // With "To check" on, the arrows go from one flagged rally to the next.
-    const list = need().rallies.filter((r) => !onlyFlagged || r.flagged);
+    // With "To check" or "Suggested" on, the arrows only go to those rallies.
+    const how = showing === "suggested" ? endings(need()) : null;
+    const list = need().rallies.filter((r) => (how ? how.get(r.id)?.suggested : showing === "all" || r.flagged));
     const from = rally?.serve ?? time;
     const next = dir > 0 ? list.find((r) => r.serve > from) : list.findLast((r) => r.serve < from);
     if (next) selectRally(next.id);
@@ -260,6 +262,11 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
     t: () => setMatch(edit.cycleServing(need(), needRally())),
     f: () => setMatch(edit.toggleFlag(need(), needRally())),
     r: () => setMatch(edit.toggleNoPoint(need(), needRally())),
+    e: () => {
+      const id = needRally();
+      if (!endings(need()).get(id)?.suggested) throw new Error("There's no suggestion for this rally.");
+      setMatch(confirm(need(), id));
+    },
     c: () => setCutOnly((c) => !c),
     v: mute,
     b: () => { need(); setSight((v) => !v); },
@@ -309,6 +316,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const removeSet = useCallback((i: number) => match && setMatch({ ...match, setStarts: match.setStarts.filter((_, k) => k !== i) }), [match, setMatch]);
 
   const moveEdge = (edge: "start" | "end") => () => match && attempt(() => commit(edit.moveMatchEdge(project, match.id, edge, time)));
+  const confirmAll = useCallback(() => match && setMatch(confirm(match)), [match, setMatch]);
   const swapEnds = useCallback((set: number) => match && setMatch(edit.swapEnds(match, set)), [match, setMatch]);
   const startSet = useCallback((t: number) => match && setMatch(edit.toggleSetStart(match, t)), [match, setMatch]);
   // Moments worth a look come with the search, so ask again when one finishes or the court changes.
@@ -462,8 +470,8 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
             onDelete={() => { commit({ ...project, matches: project.matches.filter((m) => m.id !== match.id) }); selectMatch(null); setNote(`${match.name || "The match"} was deleted. Undo brings it back.`); }} />
         ) : match.rallies.length ? (
           <>
-            {rally ? <RallyTools match={match} rally={rally} run={run} onSide={setSide} onScore={(score) => setMatch(edit.setScoreBefore(match, rally.id, score))} /> : <p className="hint tools">Select a rally to change it, or press ↓ for the next one.</p>}
-            <RallyList match={match} selected={rallyId} onlyFlagged={onlyFlagged} onOnlyFlagged={setOnlyFlagged} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} onStartSet={startSet} onSwapEnds={swapEnds} waiting={moments} />
+            {rally ? <RallyTools match={match} rally={rally} run={run} onSide={setSide} onScore={(score) => setMatch(edit.setScoreBefore(match, rally.id, score))} onHow={(how) => setMatch(setHow(match, rally.id, how))} /> : <p className="hint tools">Select a rally to change it, or press ↓ for the next one.</p>}
+            <RallyList match={match} selected={rallyId} showing={showing} onShow={setShowing} onConfirmAll={confirmAll} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} onStartSet={startSet} onSwapEnds={swapEnds} waiting={moments} />
           </>
         ) : (
           <div className="settings">

@@ -1,5 +1,6 @@
 // The scoreboard on the video: what it says at every moment, and how it's drawn.
 import { setOf } from "./edit";
+import { endings, HOW } from "./events";
 import { scores, show, type Points } from "./score";
 import type { Margins, Match, Rally, Scoreboard, Side } from "./types";
 
@@ -44,6 +45,7 @@ export const byTeam = ([n, f]: Points, near: Team | null): [number, number] => (
 export function board(m: Match, margins: Margins): Board {
   const out: Board = { cards: [], unknown: [], results: [] };
   const list = scores(m);
+  const how = endings(m);
   const ends = nearTeams(m);
   const label = names(m);
   const sets: [number, number] = [0, 0];
@@ -75,7 +77,7 @@ export function board(m: Match, margins: Margins): Board {
       out.cards.push({
         ...common, from: r.dead, to: until,
         points: known && after ? own(after) : null, serving: null, scored: known ? scored : null,
-        note: r.noPoint ? "No point" : !known || scored === null ? "" : last ? `Set ${i + 1}: ${label[scored]} ${show(scored ? [own(after!)[1], own(after!)[0]] : own(after!))}` : `Point ${label[scored]}`,
+        note: r.noPoint ? "No point" : !known || scored === null ? "" : last ? `Set ${i + 1}: ${label[scored]} ${show(scored ? [own(after!)[1], own(after!)[0]] : own(after!))}` : how.get(r.id)?.how ? `Point ${label[scored]} · ${HOW[how.get(r.id)!.how!].name}` : `Point ${label[scored]}`,
       });
       if (scored !== null) serving = scored;
       else if (!r.noPoint) serving = rallies[k + 1]?.serving ? team(rallies[k + 1].serving!) : null;
