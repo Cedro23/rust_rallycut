@@ -107,7 +107,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
               <progress value={job.progress} aria-label="Progress" />
               <small className="ends"><span>{Math.floor(job.progress * 100)}%</span><span>{left === null ? "" : left < 1 ? "Less than a minute left" : `About ${Math.round(left)} min left`}</span></small>
             </div>
-            <p className="hint">You can close this window and keep working. If you quit the app, the search carries on from here next time.</p>
+            <p className="hint">You can close this window and keep working. If you stop or quit, at most the last minute or two of searching is repeated next time.</p>
           </div>
           <footer><button onClick={() => api.cancel(job.id)}>Stop</button><button className="primary" onClick={() => ref.current!.close()}>Keep working</button></footer>
         </>
