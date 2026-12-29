@@ -77,7 +77,8 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
 
   // Rough time left, from how fast it went since this window has been watching.
   const watch = useRef<{ at: number; progress: number } | null>(null);
-  if (job?.status !== "running") watch.current = null;
+  // Progress is 0 until the first tick, which can jump to where an earlier search stopped.
+  if (job?.status !== "running" || !job.progress) watch.current = null;
   else watch.current ??= { at: Date.now(), progress: job.progress };
   const seen = watch.current && job ? job.progress - watch.current.progress : 0;
   const left = seen > 0.02 ? ((Date.now() - watch.current!.at) / seen) * (1 - job!.progress) / 60000 : null;
