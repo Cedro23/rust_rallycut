@@ -8,7 +8,7 @@
 //!
 //! World axes, in metres: x 0..9 across, y 0..18 from the near to the far end
 //! line, z up. The net is at y = 9.
-use crate::cues::Cues;
+use crate::{cues::Cues, ends};
 use crate::ball::{self, Frame, THUMB_H, THUMB_W};
 use crate::project::{Origin, Rally, Side};
 use serde::Serialize;
@@ -697,7 +697,7 @@ pub struct Found {
 }
 
 /// Picks the rallies out of the flights.
-fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f64, cues: &Cues) -> Vec<Found> {
+fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f64, cues: &Cues, mut keep: Option<&mut Vec<Followed>>) -> Vec<Found> {
     let play: Vec<&Flight> = all.iter().filter(|f| near_court(f.a) && near_court(f.b)).collect();
     // `all` is sorted by time, so only the neighbourhood matters.
     let around = |f: &Flight, before: f64| {
@@ -842,7 +842,48 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
         }
     }
     out.reverse();
-    drop_lonely(out, threshold)
+    let mut out = drop_lonely(out, threshold);
+    for i in 0..out.len() {
+        let steps = steps(&play, &serves, &service, &out[i], out.get(i + 1).map(|n| n.serve), cues);
+        if let Some(debug) = keep.as_deref_mut() {
+            debug.push((out[i].serve, out[i].dead, steps));
+        } else {
+            out[i].dead = ends::check(out[i].dead, &steps);
+        }
+    }
+    out
+}
+
+/// Describes the flights from a serve until well after the end, for the check in `ends`.
+fn steps(play: &[&Flight], serves: &[Serve], service: &[bool], r: &Found, next: Option<f64>, cues: &Cues) -> Vec<ends::Step> {
+    let mut until = (r.dead + 15.0).min(next.map_or(f64::MAX, |n| n - 1.5));
+    if let Some(q) = cues.ready.iter().filter(|q| q.firm && q.from > r.serve + 2.0).map(|q| q.from).min_by(f64::total_cmp) {
+        until = until.min(q + 1.0);
+    }
+    let range: Vec<usize> = (0..play.len()).filter(|i| (r.serve - 0.3..until).contains(&play[*i].t0)).collect();
+    let (mut end, mut live) = (r.serve, 0.0);
+    let mut out = Vec::new();
+    for (k, i) in range.iter().enumerate() {
+        let f = play[*i];
+        let last = if k > 0 { play[range[k - 1]] } else { f };
+        let from = if k > 0 { last.p1 } else { f.p0 };
+        let (first, final_) = (f.dots[0], f.dots[f.dots.len() - 1]);
+        let before = if k > 0 { last.dots[last.dots.len() - 1].size } else { first.size };
+        let speed = |dt: f64| { let v = [f.v[0], f.v[1], f.v[2] - G * dt]; dot(&v, &v).sqrt() };
+        let per_frame = f.length() / (final_.frame - first.frame).max(1) as f64;
+        let highest = f.dots.iter().map(|d| f.at((d.frame - first.frame) as f64 * per_frame)[2]).fold(f64::MIN, f64::max);
+        let (pause, then) = range.get(k + 1).map_or((9.0, 0.0), |n| (play[*n].t0 - f.t1, play[*n].length()));
+        let features = [
+            f.t0 - end, f.length(), f.dots.len() as f64, f.a[2], f.b[2], highest, speed(0.0), speed(f.length()),
+            f.p0[0], f.p0[1], f.p1[0], f.p1[1], first.size, (f.p0[0] - from[0]).abs(), (f.p0[1] - from[1]).abs(),
+            if k > 0 { last.b[2] } else { f.a[2] }, first.size / before.max(0.1), serves[*i].score, service[*i] as u8 as f64,
+            f.t0 - r.serve, live, (f.p1[0] - f.p0[0]).hypot(f.p1[1] - f.p0[1]) / f.length().max(0.04), f.top, pause, then,
+        ];
+        out.push(ends::Step { start: f.t0, end: f.t1, height: f.b[2], features: features.map(|v| v as f32) });
+        end = f.t1.max(end);
+        live += f.length();
+    }
+    out
 }
 
 /// Removes doubtful rallies that stand alone between two long pauses. An ace
@@ -865,7 +906,19 @@ fn drop_lonely(all: Vec<Found>, threshold: f64) -> Vec<Found> {
 pub fn find(frames: &[Frame], fps: f64, cameras: &[(f64, Camera)], threshold: f64, cues: &Cues) -> Vec<Found> {
     let Some((_, first)) = cameras.first() else { return vec![] };
     let camera = |t: f64| cameras.iter().rev().find(|(from, _)| *from <= t).map_or(first, |(_, c)| c);
-    rallies(&flights(frames, fps, first.height, &|f| camera(f as f64 / fps)), &camera, threshold, cues)
+    rallies(&flights(frames, fps, first.height, &|f| camera(f as f64 / fps)), &camera, threshold, cues, None)
+}
+
+/// A rally with its flights as the rules leave it: serve, end, and what the check looks at.
+pub type Followed = (f64, f64, Vec<ends::Step>);
+
+/// The same search without the check of the endings, for training that check.
+pub fn followed(frames: &[Frame], fps: f64, cameras: &[(f64, Camera)], threshold: f64, cues: &Cues) -> Vec<Followed> {
+    let Some((_, first)) = cameras.first() else { return vec![] };
+    let camera = |t: f64| cameras.iter().rev().find(|(from, _)| *from <= t).map_or(first, |(_, c)| c);
+    let mut out = Vec::new();
+    rallies(&flights(frames, fps, first.height, &|f| camera(f as f64 / fps)), &camera, threshold, cues, Some(&mut out));
+    out
 }
 
 /// One followed ball flight, for showing on the video. Positions are fractions of the picture.

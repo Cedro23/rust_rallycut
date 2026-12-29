@@ -2,6 +2,7 @@
 pub mod ball;
 pub mod cues;
 pub mod detect;
+pub mod ends;
 pub mod export;
 pub mod ffmpeg;
 pub mod jobs;
