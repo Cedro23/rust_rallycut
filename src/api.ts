@@ -63,3 +63,9 @@ export const pick = {
 };
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Opens the folder of a file in the file explorer, with the file selected. */
+export async function showInFolder(path: string) {
+  if (!desktop) return void window.dispatchEvent(new CustomEvent("reveal", { detail: path }));
+  await (await import("@tauri-apps/plugin-opener")).revealItemInDir(path);
+}

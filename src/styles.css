@@ -231,6 +231,7 @@ caption { text-align: left; color: var(--dim); font-size: 12px; padding-bottom: 
 th { text-align: left; font-weight: 400; color: var(--dim); white-space: nowrap; vertical-align: top; }
 th, td { padding: 5px 10px; }
 td .link, .notice .link { margin-right: 10px; }
+.link.path { display: inline; padding: 0; min-height: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .find td { overflow-wrap: anywhere; }
 dl { margin: 0; display: grid; gap: 6px; }
 dl div { display: grid; grid-template-columns: 110px 1fr; }

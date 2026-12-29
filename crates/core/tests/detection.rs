@@ -87,8 +87,8 @@ fn glimpses_of_a_ball_after_the_point_dont_stretch_the_rally() {
     film(&mut v, &cam, 11.2, 12.6, [5.0, 3.0, 0.8], [4.0, 8.0, 2.3]);
     film(&mut v, &cam, 12.6, 13.4, [4.0, 8.0, 2.3], [3.0, 14.0, 0.6]);
     // Handed around afterwards, seen for a moment only.
-    film(&mut v, &cam, 14.6, 14.9, [8.0, 2.0, 1.5], [8.5, 3.0, 1.8]);
-    film(&mut v, &cam, 16.0, 16.3, [8.0, 3.0, 1.5], [7.5, 2.0, 1.8]);
+    film(&mut v, &cam, 14.9, 15.2, [8.0, 2.0, 1.5], [8.5, 3.0, 1.8]);
+    film(&mut v, &cam, 16.6, 16.9, [8.0, 3.0, 1.5], [7.5, 2.0, 1.8]);
     let found = find(&v, FPS, &[(0.0, cam)], DEFAULT_THRESHOLD);
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!((found[0].dead - 13.5).abs() < 0.6, "{found:#?}");

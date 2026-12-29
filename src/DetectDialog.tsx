@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, message, pick } from "./api";
+import { api, message, pick, showInFolder } from "./api";
 import { version } from "../package.json";
 import { clock, describe, newOnly } from "./edit";
 import { Icon, IconButton } from "./Icons";
@@ -27,6 +27,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
   const [result, setResult] = useState<Detected | null>(null);
   const [error, setError] = useState("");
   const [shared, setShared] = useState("");
+  const [savedTo, setSavedTo] = useState("");
   const busy = job?.status === "running" || job?.status === "queued";
   useEffect(() => {
     ref.current!.showModal();
@@ -55,7 +56,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
     }
   };
   const copy = () => navigator.clipboard.writeText(describe(match, result!, threshold, version))
-    .then(() => setShared("Results copied."), () => setError("Couldn't copy the results."));
+    .then(() => { setSavedTo(""); setShared("Results copied."); }, () => setError("Couldn't copy the results."));
   const saveReport = async () => {
     const name = (match.name || "match").replace(/[<>:"/\\|?*]/g, "-");
     let out = await pick.reportFile(`${name} report.zip`);
@@ -63,7 +64,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
     if (!/\.zip$/i.test(out)) out += ".zip";
     try {
       await api.report(path, project, match.id, describe(match, result!, threshold, version), out);
-      setShared(`Report saved: ${out}`);
+      setSavedTo(out);
     } catch (e) {
       setError(message(e));
     }
@@ -189,7 +190,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
                     </table>
                   </>
                 ) : <p>Once this match has rallies that you've checked, this page shows how well the search did.</p>}
-                <p className="hint" role="status">{shared || "Share the report to help improve the search. It has times, names and ball positions, no video."}</p>
+                <p className="hint" role="status">{savedTo ? <>Report saved: <button className="link path" title="Show it in the file explorer" onClick={() => showInFolder(savedTo).catch(() => setError("Couldn't open the folder. The report may have been moved."))}>{savedTo}</button></> : shared || "Share the report to help improve the search. It has times, names and ball positions, no video."}</p>
                 {error && <p className="notice" role="alert">{error}</p>}
               </div>
               <footer><button onClick={copy}>Copy results</button><button className="primary" onClick={saveReport}>Save report</button></footer>

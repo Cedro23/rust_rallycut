@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { api, message, pick } from "./api";
+import { api, message, pick, showInFolder } from "./api";
 import { CORNER_NAMES, CourtEditor, CourtLines } from "./Court";
 import { DetectDialog } from "./DetectDialog";
 import * as edit from "./edit";
@@ -480,7 +480,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
             <div key={j.id} className={j.status}>
               <span>{j.label}</span>
               {j.status === "running" && <progress value={j.progress} aria-label={j.label} />}
-              <small>{j.status === "running" ? `${Math.floor(j.progress * 100)}%` : j.status === "queued" ? "Waiting" : j.status === "done" ? (j.kind === "detect" ? "Done. Open Find rallies to see the result." : `Done: ${j.output}`) : j.error}</small>
+              <small>{j.status === "running" ? `${Math.floor(j.progress * 100)}%` : j.status === "queued" ? "Waiting" : j.status === "done" ? (j.kind === "detect" ? "Done. Open Find rallies to see the result." : <>Done: <button className="link path" title="Show it in the file explorer" onClick={() => showInFolder(j.output!).catch(() => setNote("Couldn't open the folder. The video may have been moved."))}>{j.output}</button></>) : j.error}</small>
               {j.status === "running" || j.status === "queued"
                 ? <button className="link" onClick={() => api.cancel(j.id).then(refresh)}>Stop</button>
                 : <button className="link" onClick={() => setHidden((h) => [...h, j.id])}>Dismiss</button>}

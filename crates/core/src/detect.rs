@@ -25,7 +25,7 @@ const GAP_ABOVE: f64 = 3.2;
 /// At the end of a rally, flights shorter than this that come after a pause
 /// longer than `TAIL_GAP` are glimpses of a ball nobody is playing any more.
 const TAIL: f64 = 0.45;
-const TAIL_GAP: f64 = 0.7;
+const TAIL_GAP: f64 = 1.2;
 pub const DEFAULT_THRESHOLD: f64 = 1.0;
 /// Rallies this far above the threshold need no checking.
 const SURE: f64 = 0.6;
