@@ -168,7 +168,7 @@ pub fn ours(all: &[Whistle], ready: &[Ready]) -> Vec<Whistle> {
             let other = like.iter().filter(|w| !ready.iter().any(|r| before(w, r))).count() as f64;
             let firm_served = firm.iter().filter(|r| like.iter().any(|w| before(w, r))).count() as f64;
             let value = served - 0.7 * other;
-            if value > best.0 && served >= 5.0 && firm_served >= 0.5 * firm.len() as f64 {
+            if value > best.0 && served >= 5.0 && firm_served >= 0.6 * firm.len() as f64 {
                 best = (value, like);
             }
         }
