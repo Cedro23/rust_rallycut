@@ -7,7 +7,7 @@ use crate::{
     jobs::Jobs,
     people, preview,
     project::{Project, Rally, Source},
-    report, sound,
+    report, sound, teach,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -77,6 +77,22 @@ struct DetectArg {
 struct ReportArg {
     out: PathBuf,
     text: String,
+    #[serde(flatten)]
+    detect: DetectArg,
+}
+
+#[derive(Deserialize)]
+struct PictureArg {
+    source: String,
+    frame: usize,
+    #[serde(flatten)]
+    detect: DetectArg,
+}
+#[derive(Deserialize)]
+struct AnswersArg {
+    moments: Vec<teach::Moment>,
+    #[serde(default)]
+    out: PathBuf,
     #[serde(flatten)]
     detect: DetectArg,
 }
@@ -208,6 +224,29 @@ fn match_cues(a: &DetectArg, cams: &[(f64, detect::Camera)]) -> Result<Option<Cu
     Ok(Some(Cues { ready, whistles, near }))
 }
 
+/// The pictures of a match in which the user shows the ball. Once chosen, they stay the same.
+fn teach_moments(a: &DetectArg) -> Result<Vec<teach::Moment>, String> {
+    if let Some(m) = teach::load(&a.project_path, &a.match_id)? {
+        return Ok(m);
+    }
+    let cams = cameras(a)?;
+    let rallies = &a.project.find_match(&a.match_id)?.rallies;
+    if rallies.is_empty() {
+        return Err("Find the rallies of this match first.".into());
+    }
+    let parts = parts(a)?;
+    let mut stretches = Vec::new();
+    for (s, preview, from, to, offset) in &parts {
+        let (t0, frames, _) = detect::gather(s, preview, *from, *to).ok_or("Find the rallies of this match first.")?;
+        let local: Vec<_> = cams.iter().map(|(t, c)| (t - offset - t0, c.clone())).collect();
+        let mut flights = detect::seen(&frames, ball::fps(s), &local);
+        flights.iter_mut().flat_map(|f| &mut f.points).for_each(|p| p[0] += t0);
+        let rallies = rallies.iter().map(|r| (r.serve - offset, r.dead - offset)).filter(|r| r.0 >= *from && r.1 <= *to).collect();
+        stretches.push(teach::Stretch { source: s, offset: *offset, flights, rallies });
+    }
+    Ok(teach::moments(&stretches))
+}
+
 fn detected(a: &DetectArg) -> Result<Detected, String> {
     let m = a.project.find_match(&a.match_id)?;
     let cams = cameras(a)?;
@@ -334,6 +373,22 @@ impl Service {
                 let a: ReportArg = parse(args)?;
                 let covered: Vec<_> = parts(&a.detect)?.into_iter().map(|(s, p, from, to, _)| (s, p, from, to)).collect();
                 reply(report::save(&a.out, &a.text, &a.detect.project, &a.detect.match_id, &covered)?)
+            }
+            "teach" => reply(teach_moments(&parse(args)?)?),
+            "teachPicture" => {
+                let a: PictureArg = parse(args)?;
+                let parts = parts(&a.detect)?;
+                let (s, preview, ..) = parts.iter().find(|(s, ..)| s.id == a.source).ok_or("This video is no longer in the project.")?;
+                reply(teach::picture(s, preview, a.frame)?)
+            }
+            "teachStore" => {
+                let a: AnswersArg = parse(args)?;
+                reply(teach::store(&a.detect.project_path, &a.detect.match_id, a.moments)?)
+            }
+            "teachSave" => {
+                let a: AnswersArg = parse(args)?;
+                let sources: Vec<_> = parts(&a.detect)?.into_iter().map(|(s, p, ..)| (s, p)).collect();
+                reply(teach::save(&a.out, &a.moments, &sources)?)
             }
             "jobs" => reply(self.jobs.list()),
             "cancel" => {

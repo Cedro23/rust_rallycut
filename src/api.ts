@@ -1,7 +1,7 @@
 // Talks to the Rust side: directly in the app, over HTTP in a browser during development.
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import type { Overlay } from "./board";
-import type { Detected, Job, Project, SightData, Source } from "./types";
+import type { Detected, Job, Moment, Project, SightData, Source } from "./types";
 
 const desktop = isTauri();
 
@@ -31,6 +31,13 @@ export const api = {
     call<SightData>("sight", { projectPath, project, matchId, from, to }),
   report: (projectPath: string, project: Project, matchId: string, text: string, out: string) =>
     call<null>("report", { projectPath, project, matchId, text, out }),
+  teach: (projectPath: string, project: Project, matchId: string) => call<Moment[]>("teach", { projectPath, project, matchId }),
+  teachPicture: (projectPath: string, project: Project, matchId: string, m: Moment) =>
+    call<string>("teachPicture", { projectPath, project, matchId, source: m.source, frame: m.frame }),
+  teachStore: (projectPath: string, project: Project, matchId: string, moments: Moment[]) =>
+    call<null>("teachStore", { projectPath, project, matchId, moments }),
+  teachSave: (projectPath: string, project: Project, matchId: string, moments: Moment[], out: string) =>
+    call<null>("teachSave", { projectPath, project, matchId, moments, out }),
   jobs: () => call<Job[]>("jobs"),
   cancel: (id: number) => call<null>("cancel", { id }),
 };

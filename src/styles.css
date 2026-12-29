@@ -296,3 +296,11 @@ dd { margin: 0; }
 .ends-change { display: flex; align-items: center; gap: 10px; margin: 0; padding: 4px 12px; font-size: 12px; color: var(--dim); }
 .ends-change::before, .ends-change::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .set-menu p, .set-menu button { white-space: normal; }
+dialog.teach { width: min(1320px, 96vw); padding: 14px 18px; }
+.teach .count { color: var(--dim); font-variant-numeric: tabular-nums; }
+.picture-box { position: relative; justify-self: center; width: min(100%, calc((100vh - 230px) * 16 / 9)); }
+.picture-box > canvas { display: block; width: 100%; height: auto; border-radius: 4px; cursor: crosshair; touch-action: none; }
+.picture-box > canvas.playing { cursor: progress; }
+.picture-box .loading { position: absolute; inset: 0; display: grid; place-content: center; color: var(--dim); }
+.ball-mark { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none; }
+.finished { display: grid; justify-items: center; gap: 12px; padding: 60px 0; }

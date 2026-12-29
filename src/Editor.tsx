@@ -11,6 +11,7 @@ import { confirm, endings, setHow } from "./events";
 import { BoardOverlay } from "./BoardView";
 import { ServeCue } from "./ServeCue";
 import { Sight } from "./Sight";
+import { Teach } from "./Teach";
 import { MatchRange, MatchSettings } from "./MatchSettings";
 import { RallyList, RallyTools, type Show } from "./RallyPanel";
 import { checkForUpdate } from "./Updater";
@@ -59,6 +60,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const [detecting, setDetecting] = useState<false | "simple" | "details">(false);
   const [panel, setPanel] = useState<"rallies" | "settings">("rallies");
   const [showing, setShowing] = useState<Show>("all");
+  const [teaching, setTeaching] = useState(false);
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<"videos" | "shortcuts" | null>(null);
   const player = useRef<PlayerHandle>(null);
@@ -377,6 +379,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
             {menuItem("film", "Video files", `${project.sources.length} ${project.sources.length === 1 ? "file" : "files"}${waiting ? `, ${waiting} without a preview yet` : ""}`, () => setDialog("videos"))}
             {menuItem("keyboard", "Keyboard shortcuts", "Every key on one page", () => setDialog("shortcuts"))}
             {menuItem("details", "Search accuracy", "Comparison with your list, and report", openFind("details"), !match)}
+            {menuItem("ball", "Show it the ball", "Helps it follow the ball better", () => { player.current?.pause(); setTeaching(true); }, !match?.rallies.length)}
             {menuItem("update", "Check for updates", `You have version ${version}`, checkForUpdate)}
           </div>
         )}
@@ -512,6 +515,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
         </div>
       )}
 
+      {teaching && match && <Teach path={path} project={project} match={match} onClose={() => setTeaching(false)} />}
       {dialog === "shortcuts" && (
         <Dialog title="Keyboard shortcuts" onClose={() => setDialog(null)}>
           <dl>{KEYS.map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>

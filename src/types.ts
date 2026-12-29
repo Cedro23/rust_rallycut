@@ -78,6 +78,16 @@ export interface Job {
   error: string | null;
   output: string | null;
 }
+/** A picture in which the user shows the ball. */
+export interface Moment {
+  source: string;
+  frame: number;
+  time: number;
+  /** The search lost the ball here. */
+  lost: boolean;
+  /** Position as fractions of the picture. */
+  answer: { at: [number, number] } | "hidden" | null;
+}
 export interface Stats {
   compared: number;
   found: number;
