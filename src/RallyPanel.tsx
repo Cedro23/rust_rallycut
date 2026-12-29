@@ -1,7 +1,7 @@
 import { Fragment, memo, useEffect, useRef, useState } from "react";
 import { byTeam, names, nearTeams } from "./board";
 import { clock, longGaps, openMoments, setOf } from "./edit";
-import { choices, endings, HOW } from "./events";
+import { choice, endings, HOW } from "./events";
 import { Icon, IconButton, type IconName } from "./Icons";
 import { scores } from "./score";
 import type { How, Match, Rally, Side } from "./types";
@@ -23,7 +23,7 @@ export function RallyTools({ match, rally, run, onSide, onScore, onHow }: {
   onSide: (s: Side) => void;
   /** Score before this rally, near side first. */
   onScore: (s: [number, number]) => void;
-  onHow: (h: How | null) => void;
+  onHow: (h: How | "none" | null) => void;
 }) {
   const set = setOf(match, rally.serve);
   const number = match.rallies.filter((r) => setOf(match, r.serve) === set && r.serve <= rally.serve).length;
@@ -55,14 +55,15 @@ export function RallyTools({ match, rally, run, onSide, onScore, onHow }: {
         <span className="grow" />
         <button className="toggle" aria-pressed={!!rally.noPoint} title="Doesn't count for the score. It's only in the video when there's a scoreboard to explain it (R)" onClick={run("r")}>No point</button>
       </div>
-      {ending && (
-        <div className="how" role="group" aria-label="How the point was won">
-          {choices(ending.won).map((h) => (
-            <button key={h} aria-pressed={ending.how === h} className={ending.suggested === h ? "suggested" : ""} title={`${HOW[h].hint}${ending.suggested === h ? ". Suggested, confirm with E" : ""}`}
-              onClick={() => onHow(ending.how === h ? null : h)}>{HOW[h].name}{ending.suggested === h && "?"}</button>
-          ))}
+      {ending && (ending.suggested ? (
+        <div className="how suggested">
+          <span>{HOW[ending.suggested].name}?</span>
+          <button title={`${HOW[ending.suggested].hint} (E)`} onClick={() => onHow(ending.suggested)}>Yes</button>
+          <button title="It was something else" onClick={() => onHow("none")}>No</button>
         </div>
-      )}
+      ) : (
+        <button className="how-toggle" aria-pressed={!!ending.how} title={HOW[choice(ending.won)].hint} onClick={() => onHow(ending.how ? "none" : choice(ending.won))}>{HOW[choice(ending.won)].name}</button>
+      ))}
       {number === 1 && (
         <div className="row before" role="group" aria-label="Score before this rally">
           <span className="hint" title="Only needed if the start of the set wasn't filmed.">Score before</span>

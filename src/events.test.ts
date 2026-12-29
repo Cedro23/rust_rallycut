@@ -27,10 +27,17 @@ it("keeps what was confirmed, unless somebody else won the point after all", () 
   expect(endings(other).get("0")).toMatchObject({ won: "server", how: null, suggested: "ace" });
   expect(useDetected(one, m.rallies).rallies[0].how).toBe("serveError");
 });
+it("remembers a suggestion that was turned down", () => {
+  const no = setHow(m, "0", "none");
+  expect(endings(no).get("0")).toMatchObject({ how: null, suggested: null });
+  expect(confirm(no).rallies[0].how).toBe("none");
+  // What 0.12.0 could store as well is left alone, but not shown.
+  const old = { ...m, rallies: m.rallies.map((r) => ({ ...r, how: "attack" as never })) };
+  expect([...endings(old).values()].every((x) => !x.how)).toBe(true);
+});
 it("shows only what was confirmed on the scoreboard", () => {
-  const notes = (x: Match) => board({ ...x, rallies: x.rallies.map((r, i) => (i ? r : { ...r, scoreBefore: [23, 20] })) }, { before: 1, after: 1 }).cards.map((c) => c.note).filter(Boolean);
   const set = match(["N", 5], ["N", 1.5], ["F", 2], ["N", 8]);
-  // Near wins 25-21 with an attack at the end.
-  expect(notes(set)[0]).toBe("Point MIS");
-  expect(notes(setHow(set, "0", "attack"))[0]).toBe("Point MIS · Attack");
+  const notes = (x: Match) => board({ ...x, rallies: x.rallies.map((r, i) => (i ? r : { ...r, scoreBefore: [22, 20] })) }, { before: 1, after: 1 }).cards.map((c) => c.note).filter(Boolean);
+  expect(notes(set)[1]).not.toMatch(/·/);
+  expect(notes(confirm(set))[1]).toMatch(/· Serving error/);
 });

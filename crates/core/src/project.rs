@@ -97,7 +97,8 @@ pub struct Rally {
     /// Replayed, or for another reason nobody scored.
     #[serde(default)]
     pub no_point: bool,
-    /// How the point was won, once confirmed: "ace", "serveError", "attack", "block" or "error".
+    /// How the point was won, once decided: "ace" or "serveError", or "none" for a
+    /// suggestion that was turned down.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub how: Option<String>,
     /// On the first rally of a set whose beginning wasn't filmed: the score

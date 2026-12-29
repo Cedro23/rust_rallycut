@@ -6,12 +6,9 @@ import type { How, Match, Rally, Side } from "./types";
 export const HOW: Record<How, { name: string; hint: string }> = {
   ace: { name: "Ace", hint: "The serve wasn't returned" },
   serveError: { name: "Serving error", hint: "The serve went out or into the net" },
-  attack: { name: "Attack", hint: "Won by an attack or a tip" },
-  block: { name: "Block", hint: "Won by a block" },
-  error: { name: "Error", hint: "The other team hit it out or into the net, or made a fault" },
 };
-/** What can have happened, depending on who won the point. */
-export const choices = (won: "server" | "receiver"): How[] => [won === "server" ? "ace" : "serveError", "attack", "block", "error"];
+/** What the serve can have decided, depending on who won the point. */
+export const choice = (won: "server" | "receiver"): How => (won === "server" ? "ace" : "serveError");
 
 /** Lost by the serving team within this many seconds: the serve didn't make it. In the first four
     matches almost nothing was between 3.5 and 4 seconds, so this is a clear border. */
@@ -42,9 +39,9 @@ export function endings(m: Match): Map<string, Ending> {
       if (after) before = after;
       if (!winner || !r.serving) return;
       const won = winner === r.serving ? "server" : "receiver";
-      const how = r.how && choices(won).includes(r.how) ? r.how : null;
+      const how = r.how === choice(won) ? r.how : null;
       const length = r.dead - r.serve;
-      const suggested = how ? null : won === "receiver" && length < SERVE_ERROR ? "serveError" : won === "server" && length < ACE ? "ace" : null;
+      const suggested = how || r.how === "none" ? null : won === "receiver" && length < SERVE_ERROR ? "serveError" : won === "server" && length < ACE ? "ace" : null;
       out.set(r.id, { won, how, suggested });
     });
   });
@@ -56,4 +53,4 @@ export function confirm(m: Match, id?: string): Match {
   const all = endings(m);
   return { ...m, rallies: m.rallies.map((r) => ((!id || r.id === id) && all.get(r.id)?.suggested ? { ...r, how: all.get(r.id)!.suggested } : r)) };
 }
-export const setHow = (m: Match, id: string, how: How | null): Match => ({ ...m, rallies: m.rallies.map((r) => (r.id === id ? { ...r, how } : r)) });
+export const setHow = (m: Match, id: string, how: How | "none" | null): Match => ({ ...m, rallies: m.rallies.map((r) => (r.id === id ? { ...r, how } : r)) });
