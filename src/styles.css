@@ -98,6 +98,11 @@ aside h2 { font-size: 16px; color: var(--text); }
 .before { justify-content: space-between; }
 .before label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
 .before input { width: 52px; height: 30px; background: var(--bg); color: var(--text); }
+.ends-line { display: flex; align-items: center; gap: 10px; padding: 0 8px 6px; font-size: 12px; }
+.ends-line .near { color: var(--near); }
+.ends-line .far { color: var(--far); }
+.ends-line .link { font-size: 12px; padding: 0; }
+.ends-line .order { margin-left: auto; width: 78px; color: var(--dim); }
 .odd { margin: 0 8px 6px; padding: 8px 10px; border-left: 3px solid #e0714f; background: #2b2523; color: #ffcdb9; font-size: 12px; }
 .odd .link { font-size: 12px; padding: 0; }
 .rally-row[aria-pressed="true"] { background: #4a3d1c; border-color: var(--accent); font-weight: 600; }

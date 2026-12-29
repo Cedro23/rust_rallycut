@@ -88,9 +88,6 @@ export function ExportDialog({ project, match, onMargins, onMatch, onScoreboard,
             <p className="hint">{a} serves the first rally.</p>
             <button className="link" onClick={() => onMatch({ ...match, teamA: match.teamB, teamB: match.teamA })}>Swap the names</button>
           </div>
-          {(sets === 3 || sets === 5) && (
-            <label className="check"><input type="checkbox" checked={!!match.deciderSwapped} onChange={(e) => onMatch({ ...match, deciderSwapped: e.target.checked })} /> The sides in set {sets} are the other way round</label>
-          )}
         </div>
       )}
       {on && all.unknown.length > 0 && (

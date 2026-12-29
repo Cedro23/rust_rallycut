@@ -92,14 +92,14 @@ function scoreSet(rallies: Rally[], index: number, start: Points): SetScore {
       if (end && pause > best.pause) best = { i, points: end.points, pause };
     }
     const next = rallies[rallies.indexOf(scored[best.i]) + 1];
-    problem = { text: `This looks like more than one set. It could end at ${show(best.points)}, after rally ${rallies.indexOf(next)}.`, newSetAt: next.serve };
+    problem = { text: `This looks like more than one set. It could end at ${show(best.points)} (near–far), after rally ${rallies.indexOf(next)}.`, newSetAt: next.serve };
   } else if (missing) {
     const next = rallies[rallies.indexOf(missing) + 1];
     problem = { text: "Some serving sides are missing, so the score can't be worked out.", select: next.id };
   } else if (index < 2 && short > 0) {
-    problem = { text: `Stops at ${show(known)} before the last rally, so ${short === 1 ? "a point is" : `at least ${short} points are`} missing.${rallies[0].scoreBefore ? "" : " If the start of the set wasn't filmed, set the score on its first rally."}` };
+    problem = { text: `Stops at ${show(known)} (near–far) before the last rally, so ${short === 1 ? "a point is" : `at least ${short} points are`} missing.${rallies[0].scoreBefore ? "" : " If the start of the set wasn't filmed, set the score on its first rally."}` };
   } else {
-    problem = { text: `${show(known)} before the last rally can't end a set. A rally is missing or extra, or a serving side is wrong.` };
+    problem = { text: `${show(known)} (near–far) before the last rally can't end a set. A rally is missing or extra, or a serving side is wrong.` };
   }
   return { points: known, final: false, after, problem };
 }

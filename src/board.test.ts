@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { board, cardAt } from "./board";
+import { board, cardAt, nearTeams } from "./board";
+import { swapEnds } from "./edit";
 import type { Match, Side } from "./types";
 
 const margins = { before: 2, after: 1.5 };
@@ -46,4 +47,15 @@ it("never shows two boards at once", () => {
   m.rallies.forEach((r) => (r.dead = r.serve + 19));
   const { cards } = board(m, margins);
   for (let i = 1; i < cards.length; i++) expect(cards[i].from).toBeGreaterThanOrEqual(cards[i - 1].to);
+});
+
+it("keeps the teams in the same order, and can swap the ends of one set", () => {
+  const m = match(`${SET1}|${SET2}`);
+  expect(nearTeams(m)).toEqual([0, 1]);
+  const swapped = swapEnds(m, 2);
+  expect(nearTeams(swapped)).toEqual([0, 0]);
+  expect(board(swapped, margins).results).toEqual([[13, 25], [25, 16]]);
+  expect(swapEnds(swapped, 2).swappedSets).toEqual([]);
+  // The first rally decides who team A is, whichever end it's served from.
+  expect(nearTeams(match("FN"))).toEqual([1]);
 });

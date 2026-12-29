@@ -38,8 +38,8 @@ export interface Match {
   start: number;
   end: number;
   setStarts: number[];
-  /** The teams didn't simply change sides before the deciding set. */
-  deciderSwapped?: boolean;
+  /** Sets (1, 2, ...) where the teams are on the other ends than worked out. */
+  swappedSets?: number[];
   rallies: Rally[];
   courts: Court[];
 }

@@ -54,7 +54,7 @@ it("finds a forgotten set start by the break between the sets", () => {
   for (const r of m.rallies.slice(38)) { r.serve += 120; r.dead += 120; }
   const p = scores(m)[0]!.problem!;
   expect(p.newSetAt).toBe(m.rallies[38].serve);
-  expect(p.text).toMatch(/13–25, after rally 38/);
+  expect(p.text).toMatch(/13–25 \(near–far\), after rally 38/);
 });
 it("handles a deciding set with a change of sides at 8", () => {
   // Near wins 15-0: it serves from the near side until 8-0, then from the far side.

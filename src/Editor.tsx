@@ -309,6 +309,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const removeSet = useCallback((i: number) => match && setMatch({ ...match, setStarts: match.setStarts.filter((_, k) => k !== i) }), [match, setMatch]);
 
   const moveEdge = (edge: "start" | "end") => () => match && attempt(() => commit(edit.moveMatchEdge(project, match.id, edge, time)));
+  const swapEnds = useCallback((set: number) => match && setMatch(edit.swapEnds(match, set)), [match, setMatch]);
   const startSet = useCallback((t: number) => match && setMatch(edit.toggleSetStart(match, t)), [match, setMatch]);
   // Moments worth a look come with the search, so ask again when one finishes or the court changes.
   const searched = jobs.findLast((j) => j.kind === "detect" && j.target === matchId)?.status;
@@ -462,7 +463,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
         ) : match.rallies.length ? (
           <>
             {rally ? <RallyTools match={match} rally={rally} run={run} onSide={setSide} onScore={(score) => setMatch(edit.setScoreBefore(match, rally.id, score))} /> : <p className="hint tools">Select a rally to change it, or press ↓ for the next one.</p>}
-            <RallyList match={match} selected={rallyId} onlyFlagged={onlyFlagged} onOnlyFlagged={setOnlyFlagged} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} onStartSet={startSet} waiting={moments} />
+            <RallyList match={match} selected={rallyId} onlyFlagged={onlyFlagged} onOnlyFlagged={setOnlyFlagged} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} onStartSet={startSet} onSwapEnds={swapEnds} waiting={moments} />
           </>
         ) : (
           <div className="settings">

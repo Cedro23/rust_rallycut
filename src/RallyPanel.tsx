@@ -1,4 +1,5 @@
 import { Fragment, memo, useEffect, useRef } from "react";
+import { byTeam, names, nearTeams } from "./board";
 import { clock, longGaps, openMoments, setOf } from "./edit";
 import { Icon, IconButton, type IconName } from "./Icons";
 import { scores, show } from "./score";
@@ -58,7 +59,7 @@ export function RallyTools({ match, rally, run, onSide, onScore }: {
   );
 }
 
-export const RallyList = memo(function RallyList({ match, selected, onlyFlagged, onOnlyFlagged, onSelect, onGo, onRemoveSet, onStartSet, waiting }: {
+export const RallyList = memo(function RallyList({ match, selected, onlyFlagged, onOnlyFlagged, onSelect, onGo, onRemoveSet, onStartSet, onSwapEnds, waiting }: {
   match: Match;
   selected: string | null;
   onlyFlagged: boolean;
@@ -67,6 +68,8 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
   onGo: (t: number) => void;
   onRemoveSet: (index: number) => void;
   onStartSet: (t: number) => void;
+  /** Puts the teams on the other ends in this set. */
+  onSwapEnds: (set: number) => void;
   /** Moments the teams were ready to play but no rally was found. */
   waiting: number[];
 }) {
@@ -82,6 +85,8 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
     </button>
   ));
   const score = scores(match);
+  const near = nearTeams(match);
+  const teams = names(match);
   const flagged = match.rallies.filter((r) => r.flagged).length;
   const sets = Array.from({ length: match.setStarts.length + 1 }, (_, i) => match.rallies.filter((r) => setOf(match, r.serve) === i + 1));
   return (
@@ -96,9 +101,16 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
           <section key={i}>
             <h3>
               Set {i + 1} <small>{rallies.length} {rallies.length === 1 ? "rally" : "rallies"}</small>
-              {score[i]?.final && <span className="score" title="Worked out from who serves next, near side first. Compare it with the real score: a missing point of the losing team can't be noticed.">{show(score[i]!.points)}</span>}
+              {score[i]?.final && <span className="score" title={`${teams[0]}–${teams[1]}, worked out from who serves next. Compare it with the real score: a missing point of the losing team can't be noticed.`}>{show(byTeam(score[i]!.points, near[i]))}</span>}
               {i > 0 && <button className="link" onClick={() => onRemoveSet(i - 1)}>Join to set {i}</button>}
             </h3>
+            {!onlyFlagged && near[i] !== null && (
+              <p className="ends-line">
+                <span className="side near">Near: {teams[near[i]!]}</span><span className="side far">Far: {teams[1 - near[i]!]}</span>
+                <button className="link" title="If the teams were on the other ends in this set" onClick={() => onSwapEnds(i + 1)}>Swap</button>
+                <span className="order">{teams[0]}–{teams[1]}</span>
+              </p>
+            )}
             {!onlyFlagged && score[i]?.problem && (
               <p className="odd">
                 {score[i]!.problem!.text}{" "}
@@ -120,7 +132,7 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
                     <span>{clock(r.serve - match.start)}</span>
                     <span>{(r.dead - r.serve).toFixed(1)} s</span>
                     <span className={r.noPoint ? "" : `side ${r.serving ?? ""}`}>{r.noPoint ? "No point" : r.serving === "near" ? "Near" : r.serving === "far" ? "Far" : ""}</span>
-                    <span>{score[i]?.after.has(r.id) ? show(score[i]!.after.get(r.id)!) : ""}</span>
+                    <span>{score[i]?.after.has(r.id) ? show(byTeam(score[i]!.after.get(r.id)!, near[i])) : ""}</span>
                     <span className="flag">{r.flagged && <><Icon name="flag" size={16} /><span className="sr">To check</span></>}</span>
                   </button>
                 )}

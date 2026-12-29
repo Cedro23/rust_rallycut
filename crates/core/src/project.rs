@@ -61,10 +61,10 @@ pub struct Match {
     pub end: f64,
     /// Where sets 2, 3, ... begin. Set 1 begins with the match.
     pub set_starts: Vec<f64>,
-    /// Sides are drawn again for a deciding set. True when the teams didn't
-    /// simply change sides as they do before the other sets.
+    /// Sets where the teams are on the other ends than worked out: they change
+    /// ends after every set, but sides are drawn again for a deciding one.
     #[serde(default)]
-    pub decider_swapped: bool,
+    pub swapped_sets: Vec<usize>,
     pub rallies: Vec<Rally>,
     pub courts: Vec<Court>,
 }

@@ -65,6 +65,11 @@ export function cycleServing(m: Match, id: string): Match {
 }
 
 export const setScoreBefore = (m: Match, id: string, score: [number, number]) => patch(m, id, { scoreBefore: score[0] || score[1] ? score : null });
+/** Puts the teams on the other ends in one set. */
+export const swapEnds = (m: Match, set: number): Match => {
+  const now = m.swappedSets ?? [];
+  return { ...m, swappedSets: now.includes(set) ? now.filter((n) => n !== set) : [...now, set] };
+};
 export const toggleNoPoint = (m: Match, id: string) => patch(m, id, { noPoint: !get(m, id).r.noPoint });
 
 /** Swaps in detected rallies. Set starts follow the nearest new serve, so sets stay where they were. */

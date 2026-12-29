@@ -4,7 +4,7 @@ import { scores, show, type Points } from "./score";
 import type { Margins, Match, Rally, Scoreboard, Side } from "./types";
 
 export type Corner = "tl" | "tr" | "bl" | "br";
-type Team = 0 | 1;
+export type Team = 0 | 1;
 
 export interface Card {
   /** Day time. */
@@ -30,23 +30,30 @@ export interface Board {
 
 export const names = (m: Match): [string, string] => [m.teamA || "A", m.teamB || "B"];
 
-/** Team A serves the first rally. The teams change sides after every set. */
+/** Which team is near when each set begins, or null while the first server isn't known.
+    Team A serves the first rally, and the teams change ends after every set. */
+export function nearTeams(m: Match): (Team | null)[] {
+  const first = m.rallies[0]?.serving;
+  return Array.from({ length: m.setStarts.length + 1 }, (_, i) =>
+    first ? ((Number(first === "far") + i + Number(!!m.swappedSets?.includes(i + 1))) % 2) as Team : null);
+}
+/** Points in the order of the teams, given which one is near. */
+export const byTeam = ([n, f]: Points, near: Team | null): [number, number] => (near === 1 ? [f, n] : [n, f]);
+
+
 export function board(m: Match, margins: Margins): Board {
   const out: Board = { cards: [], unknown: [], results: [] };
   const list = scores(m);
-  const first = m.rallies[0]?.serving;
+  const ends = nearTeams(m);
   const label = names(m);
   const sets: [number, number] = [0, 0];
   let certain = true;
   list.forEach((s, i) => {
     const rallies = m.rallies.filter((r) => setOf(m, r.serve) === i + 1);
     if (!rallies.length) return;
-    const decider = (i === 2 || i === 4) && i === list.length - 1;
-    const near: Team = ((i % 2 === 1) !== (decider && !!m.deciderSwapped) ? 1 : 0) as Team;
-    // Which team was on the near side when this set began.
-    const nearTeam: Team | null = first ? ((first === "near" ? near : 1 - near) as Team) : null;
+    const nearTeam = ends[i];
     const team = (side: Side): Team | null => (nearTeam === null ? null : ((side === "near" ? nearTeam : 1 - nearTeam) as Team));
-    const own = ([n, f]: Points): [number, number] => (nearTeam === 0 ? [n, f] : [f, n]);
+    const own = (p: Points) => byTeam(p, nearTeam);
     if (!s!.final || nearTeam === null) out.unknown.push(i + 1);
 
     let points: Points | null = rallies[0].scoreBefore ?? [0, 0];
