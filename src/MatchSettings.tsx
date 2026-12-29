@@ -2,6 +2,14 @@ import { clock } from "./edit";
 import { Icon, IconButton } from "./Icons";
 import type { Match } from "./types";
 
+/** When the match starts and ends, each with a button that moves it to the playhead. */
+export const MatchRange = ({ match, onStart, onEnd }: { match: Match; onStart: () => void; onEnd: () => void }) => (
+  <>
+    <div className="row between"><span>Starts at {clock(match.start)}</span><button className="with-icon" onClick={onStart}><Icon name="serveHere" />Start match here</button></div>
+    <div className="row between"><span>Ends at {clock(match.end)}</span><button className="with-icon" onClick={onEnd}><Icon name="endHere" />End match here</button></div>
+  </>
+);
+
 export function MatchSettings({ match, hasCourt, onChange, onStart, onEnd, onCourt, onDelete, onClose }: {
   match: Match;
   hasCourt: boolean;
@@ -25,8 +33,7 @@ export function MatchSettings({ match, hasCourt, onChange, onStart, onEnd, onCou
       </div>
       <section>
         <h3>Where it is in the video</h3>
-        <div className="row between"><span>Starts at {clock(match.start)}</span><button onClick={onStart}>Move to playhead</button></div>
-        <div className="row between"><span>Ends at {clock(match.end)}</span><button onClick={onEnd}>Move to playhead</button></div>
+        <MatchRange match={match} onStart={onStart} onEnd={onEnd} />
         <p className="hint">To make the match longer, move the playhead in "Whole day".</p>
       </section>
       <section>

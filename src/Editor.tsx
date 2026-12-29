@@ -7,7 +7,7 @@ import { ExportDialog } from "./ExportDialog";
 import { Player, type PlayerHandle } from "./Player";
 import { Dialog } from "./Dialog";
 import { Icon, IconButton, type IconName } from "./Icons";
-import { MatchSettings } from "./MatchSettings";
+import { MatchRange, MatchSettings } from "./MatchSettings";
 import { RallyList, RallyTools } from "./RallyPanel";
 import { checkForUpdate } from "./Updater";
 import { Timeline } from "./Timeline";
@@ -302,6 +302,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const shownJobs = jobs.filter((j) => !hidden.includes(j.id) && (j.kind !== "preview" ? j.status !== "cancelled" && project.matches.some((m) => m.id === j.target) : ["queued", "running", "failed"].includes(j.status) && project.sources.some((x) => x.id === j.target)));
   const removeSet = useCallback((i: number) => match && setMatch({ ...match, setStarts: match.setStarts.filter((_, k) => k !== i) }), [match, setMatch]);
 
+  const moveEdge = (edge: "start" | "end") => () => match && attempt(() => commit(edit.moveMatchEdge(project, match.id, edge, time)));
   const markCourt = () => {
     player.current?.pause();
     setDetecting(false);
@@ -431,8 +432,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
           </div>
         ) : panel === "settings" ? (
           <MatchSettings match={match} hasCourt={!!activeCourt} onChange={setMatch} onClose={() => setPanel("rallies")} onCourt={markCourt}
-            onStart={() => attempt(() => commit(edit.moveMatchEdge(project, match.id, "start", time)))}
-            onEnd={() => attempt(() => commit(edit.moveMatchEdge(project, match.id, "end", time)))}
+            onStart={moveEdge("start")} onEnd={moveEdge("end")}
             onDelete={() => { commit({ ...project, matches: project.matches.filter((m) => m.id !== match.id) }); selectMatch(null); setNote(`${match.name || "The match"} was deleted. Undo brings it back.`); }} />
         ) : match.rallies.length ? (
           <>
@@ -441,11 +441,22 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
           </>
         ) : (
           <div className="settings">
-            <h2>No rallies yet</h2>
-            <p className="hint">{activeCourt ? "The court is marked. Now let RallyCut find the rallies." : "First mark the court: its corners are needed to find the rallies."}</p>
-            {activeCourt
-              ? <button className="with-icon primary" onClick={openFind("simple")}><Icon name="find" />Find rallies</button>
-              : <button className="with-icon primary" disabled={!hereReady} onClick={markCourt}><Icon name="court" />Mark court</button>}
+            <h2>{match.name || "New match"} <small>{edit.clock(match.end - match.start)}</small></h2>
+            <section>
+              <h3>1. Set its start and end</h3>
+              <p className="hint">Move the playhead to where the match really starts or ends, then:</p>
+              <MatchRange match={match} onStart={moveEdge("start")} onEnd={moveEdge("end")} />
+            </section>
+            <section>
+              <h3>2. Mark the court</h3>
+              <p className="hint">{activeCourt ? "The court is marked." : "Its corners are needed to find the rallies."}</p>
+              <button className={`with-icon${activeCourt ? "" : " primary"}`} disabled={!hereReady} onClick={markCourt}><Icon name="court" />{activeCourt ? "Adjust court" : "Mark court"}</button>
+            </section>
+            <section>
+              <h3>3. Find the rallies</h3>
+              <p className="hint">Mark where sets 2 and 3 start afterwards, once the rallies are there.</p>
+              <button className={`with-icon${activeCourt ? " primary" : ""}`} disabled={!activeCourt} onClick={openFind("simple")}><Icon name="find" />Find rallies</button>
+            </section>
             <p className="hint">To mark them yourself, press <kbd>S</kbd> when the server hits the ball and <kbd>D</kbd> when the ball is dead.</p>
           </div>
         )}
