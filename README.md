@@ -1,0 +1,55 @@
+# RallyCut
+
+Turns a day of volleyball footage into one video per match, with only the rallies.
+Everything runs on your computer, without any online service. It finds the rallies by itself.
+
+## Run it on Windows
+
+Install these once:
+
+1. FFmpeg: `winget install Gyan.FFmpeg`
+2. Node.js 22: `winget install OpenJS.NodeJS.LTS`
+3. Rust: `winget install Rustlang.Rustup`
+4. Visual Studio Build Tools with "Desktop development with C++"
+
+Then open a new terminal in this folder:
+
+```
+npm ci
+npm run tauri build
+```
+
+The installer is written to `target\release\bundle\nsis`. While changing the code, use `npm run tauri dev` instead.
+
+To skip the tools, push this folder to a GitHub repository: the included workflow builds the installer. You still need FFmpeg.
+
+## Use it
+
+1. Create a project and add the day's video files. RallyCut makes a light preview of each one, and you can start as soon as the first is ready.
+2. Create the first match. Go to where the next one starts and add it, and so on.
+3. Click **Mark court** and place the four corners. Do it again if the camera moves during the match.
+4. Click **Find rallies**. When it's done, check the numbers and take the result.
+5. Go through the rallies with the up and down arrows, starting with the ones marked "Check". Fix, delete or add rallies where needed (**S** at the serve, **D** when the ball is dead). The list also points out unusually long gaps, where a rally may have been missed. Press **N** at the first rally of each new set.
+6. Export. The chapters for the YouTube description are saved next to the video.
+
+The Shortcuts button lists every key. Changes are saved automatically, and your original videos are never modified.
+
+Previews are kept in a `..._previews` folder next to the project file. Delete it when you're done with a day: it is made again if needed. During an export, allow about twice the size of the finished video in free space.
+
+## How it finds rallies
+
+A small neural network finds the ball in each frame of the preview. The court corners tell where the camera stands, so the flight of the ball between two touches can be rebuilt in 3D. A rally starts with a ball struck from deep in one half towards the other, and lasts as long as flights follow.
+
+If a match already has rallies, Find rallies compares its result with them and shows how many it found, missed or added, and how far off the times are. Nothing changes until you choose to replace them. The ball positions are stored next to the previews, so changing the sensitivity is instant.
+
+The ball model is VballNetGridV3 by Alexander Sigatchov, under the MIT License (see `crates/core/models/LICENSE.txt`).
+
+## Code
+
+| Folder | What it holds |
+|---|---|
+| `crates/core` | Video work and the project file. Tests: `cargo test -p rallycut-core` |
+| `crates/core/examples/eval.rs` | Scores the detection on a project marked by hand: `cargo run --example eval -p rallycut-core -- project.rallycut` |
+| `src` | The interface, in React. Tests: `npm test` |
+| `src-tauri` | The desktop window |
+| `crates/devserver` | Development only: `cargo run -p rallycut-devserver` with `npm run dev` shows the interface at http://localhost:1420 |

@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/core", "crates/devserver", "src-tauri"]
+resolver = "2"
+
+[workspace.package]
+version = "0.4.0"
+edition = "2021"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rallycut-core = { path = "crates/core" }
+
+# The ball model is far too slow without optimisation, even while developing.
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+[profile.dev.package.rallycut-core]
+opt-level = 3

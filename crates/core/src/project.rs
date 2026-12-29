@@ -1,0 +1,187 @@
+//! The project file and the maths on it.
+//!
+//! All times are seconds on the "day timeline": every source file placed one
+//! after the other, in order. A match or a rally can therefore span two files.
+use serde::{Deserialize, Serialize};
+use std::{fs, io::Write, path::Path};
+
+pub const VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub version: u32,
+    pub name: String,
+    pub sources: Vec<Source>,
+    pub matches: Vec<Match>,
+    pub margins: Margins,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    pub id: String,
+    pub path: String,
+    pub duration: f64,
+    pub width: u32,
+    pub height: u32,
+    pub fps_num: u32,
+    pub fps_den: u32,
+    pub has_audio: bool,
+    pub created: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Margins {
+    /// Seconds kept before the serve contact.
+    pub before: f64,
+    /// Seconds kept after the ball is dead.
+    pub after: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Match {
+    pub id: String,
+    pub name: String,
+    pub team_a: String,
+    pub team_b: String,
+    pub start: f64,
+    pub end: f64,
+    /// Where sets 2, 3, ... begin. Set 1 begins with the match.
+    pub set_starts: Vec<f64>,
+    pub rallies: Vec<Rally>,
+    pub courts: Vec<Court>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Near,
+    Far,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    Manual,
+    Auto,
+}
+
+/// The real serve and dead-ball moments. Margins are only added on export.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rally {
+    pub id: String,
+    pub serve: f64,
+    pub dead: f64,
+    pub serving: Option<Side>,
+    pub origin: Origin,
+    pub confidence: Option<f64>,
+    pub flagged: bool,
+    /// Replayed, or for another reason nobody scored.
+    #[serde(default)]
+    pub no_point: bool,
+}
+
+/// Court corners, valid from a given time until the next setup.
+/// Order: near-left, near-right, far-right, far-left. Coordinates are a
+/// fraction of the picture and may fall outside 0..1 when a corner is off screen.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Court {
+    pub from: f64,
+    pub corners: [[f64; 2]; 4],
+}
+
+/// A stretch of the day that ends up in the exported video.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clip {
+    pub start: f64,
+    pub end: f64,
+    pub set: usize,
+}
+
+/// The part of a clip that lies in one source file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piece {
+    pub source: usize,
+    pub start: f64,
+    pub end: f64,
+    pub set: usize,
+}
+
+impl Match {
+    pub fn set_of(&self, t: f64) -> usize {
+        1 + self.set_starts.iter().filter(|s| **s <= t + 1e-6).count()
+    }
+
+    /// Clips with margins applied. Overlapping ones are joined so that no
+    /// footage is ever shown twice.
+    pub fn clips(&self, m: Margins) -> Vec<Clip> {
+        let mut rallies: Vec<&Rally> = self.rallies.iter().filter(|r| r.dead > r.serve).collect();
+        rallies.sort_by(|a, b| a.serve.total_cmp(&b.serve));
+        let mut out: Vec<Clip> = Vec::new();
+        for r in rallies {
+            let mut start = (r.serve - m.before).max(self.start);
+            let end = (r.dead + m.after).min(self.end);
+            let set = self.set_of(r.serve);
+            if let Some(prev) = out.last_mut() {
+                if start <= prev.end {
+                    if set == prev.set {
+                        prev.end = prev.end.max(end);
+                        continue;
+                    }
+                    start = prev.end;
+                }
+            }
+            if end > start {
+                out.push(Clip { start, end, set });
+            }
+        }
+        out
+    }
+}
+
+impl Project {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let text = fs::read_to_string(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?;
+        let p: Project = serde_json::from_str(&text)
+            .map_err(|e| format!("{} is not a valid RallyCut project: {e}", path.display()))?;
+        if p.version > VERSION {
+            return Err("This project was made with a newer version of RallyCut.".into());
+        }
+        Ok(p)
+    }
+
+    /// Writes to a temporary file first, so a crash can't destroy the project.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        let err = |e: std::io::Error| format!("Can't save {}: {e}", path.display());
+        let tmp = path.with_extension("tmp");
+        let mut f = fs::File::create(&tmp).map_err(err)?;
+        f.write_all(serde_json::to_string_pretty(self).map_err(|e| e.to_string())?.as_bytes()).map_err(err)?;
+        f.sync_all().map_err(err)?;
+        drop(f);
+        fs::rename(&tmp, path).map_err(err)
+    }
+
+    pub fn find_match(&self, id: &str) -> Result<&Match, String> {
+        self.matches.iter().find(|m| m.id == id).ok_or_else(|| "Match not found".into())
+    }
+
+    /// Cuts clips at file boundaries and converts them to times within each file.
+    pub fn pieces(&self, clips: &[Clip]) -> Vec<Piece> {
+        let mut out = Vec::new();
+        for c in clips {
+            let mut offset = 0.0;
+            for (i, s) in self.sources.iter().enumerate() {
+                let a = c.start.max(offset);
+                let b = c.end.min(offset + s.duration);
+                if b > a {
+                    out.push(Piece { source: i, start: a - offset, end: b - offset, set: c.set });
+                }
+                offset += s.duration;
+            }
+        }
+        out
+    }
+}

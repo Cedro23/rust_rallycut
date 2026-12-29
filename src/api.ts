@@ -1,0 +1,63 @@
+// Talks to the Rust side: directly in the app, over HTTP in a browser during development.
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import type { Detected, Job, Project, Source } from "./types";
+
+const desktop = isTauri();
+
+async function call<T>(cmd: string, args: object = {}): Promise<T> {
+  if (desktop) return invoke<T>("call", { cmd, args });
+  const r = await fetch(`/api/${cmd}`, { method: "POST", body: JSON.stringify(args) });
+  const text = await r.text();
+  if (!r.ok) throw text;
+  return JSON.parse(text);
+}
+
+export const api = {
+  check: () => call<{ ffmpeg: boolean }>("check"),
+  open: (path: string) => call<Project>("open", { path }),
+  save: (path: string, project: Project) => call<null>("save", { path, project }),
+  probe: (paths: string[]) => call<Source[]>("probe", { paths }),
+  previews: (projectPath: string, sources: Source[]) => call<Record<string, string>>("previews", { projectPath, sources }),
+  buildPreviews: (projectPath: string, sources: Source[]) => call<null>("buildPreviews", { projectPath, sources }),
+  chapters: (project: Project, matchId: string, keepRate: boolean) =>
+    call<{ text: string; warning: string | null; duration: number }>("chapters", { project, matchId, keepRate }),
+  export: (project: Project, matchId: string, out: string, keepRate: boolean) =>
+    call<number>("export", { project, matchId, out, keepRate }),
+  detect: (projectPath: string, project: Project, matchId: string) => call<number>("detect", { projectPath, project, matchId }),
+  detected: (projectPath: string, project: Project, matchId: string, threshold: number) =>
+    call<Detected>("detected", { projectPath, project, matchId, threshold }),
+  report: (projectPath: string, project: Project, matchId: string, text: string, out: string) =>
+    call<null>("report", { projectPath, project, matchId, text, out }),
+  jobs: () => call<Job[]>("jobs"),
+  cancel: (id: number) => call<null>("cancel", { id }),
+};
+
+export const mediaUrl = (path: string) => (desktop ? convertFileSrc(path) : `/media/${encodeURIComponent(path)}`);
+
+const projectFilter = [{ name: "RallyCut project", extensions: ["rallycut"] }];
+const videoFilter = [{ name: "Video", extensions: ["mp4", "mov", "mts", "m2ts", "mkv", "avi", "MP4", "MOV", "MTS"] }];
+
+export const pick = {
+  async openProject(): Promise<string | null> {
+    if (!desktop) return prompt("Project file to open");
+    return (await import("@tauri-apps/plugin-dialog")).open({ filters: projectFilter });
+  },
+  async newProject(): Promise<string | null> {
+    if (!desktop) return prompt("Where to save the project");
+    return (await import("@tauri-apps/plugin-dialog")).save({ filters: projectFilter, defaultPath: "match day.rallycut" });
+  },
+  async videos(): Promise<string[] | null> {
+    if (!desktop) return prompt("Video files, separated by |")?.split("|") ?? null;
+    return (await import("@tauri-apps/plugin-dialog")).open({ multiple: true, filters: videoFilter });
+  },
+  async reportFile(name: string): Promise<string | null> {
+    if (!desktop) return prompt("Save the report to", name);
+    return (await import("@tauri-apps/plugin-dialog")).save({ filters: [{ name: "Report", extensions: ["zip"] }], defaultPath: name });
+  },
+  async exportFile(name: string): Promise<string | null> {
+    if (!desktop) return prompt("Export to", name);
+    return (await import("@tauri-apps/plugin-dialog")).save({ filters: [{ name: "MP4 video", extensions: ["mp4"] }], defaultPath: name });
+  },
+};
+
+export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
