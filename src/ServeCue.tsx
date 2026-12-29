@@ -1,13 +1,13 @@
 import { HalfCourt } from "./Court";
-import { names, nearTeams } from "./board";
-import { courtAt, setOf } from "./edit";
+import { names, nearTeamAt } from "./board";
+import { courtAt } from "./edit";
 import type { Match, Rally, Side } from "./types";
 
 /** Shows on the video who serves this rally, at that team's end. Click to correct it. */
 export function ServeCue({ match, rally, time, onSide }: { match: Match; rally: Rally; time: number; onSide: (s: Side) => void }) {
   const court = courtAt(match, time);
   const side = rally.serving;
-  const near = nearTeams(match)[setOf(match, rally.serve) - 1];
+  const near = nearTeamAt(match, rally);
   const named = match.teamA || match.teamB;
   // The team by name, once there are names.
   const who = (s: "near" | "far") => (named && near !== null ? names(match)[s === "near" ? near : 1 - near] : s === "near" ? "Near" : "Far");

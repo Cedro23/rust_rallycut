@@ -12,6 +12,8 @@ export interface SetScore {
   final: boolean;
   /** Score after each rally, as far as it is certain. */
   after: Map<string, Points>;
+  /** The rally before which the teams changed ends, in a deciding set. */
+  changed: string | null;
   problem: null | { text: string; select?: string; newSetAt?: number };
 }
 
@@ -41,19 +43,51 @@ function complete(winners: (Side | null)[], start: Points, target: number): { po
   return options.length === 1 ? options[0] : null;
 }
 
-function scoreSet(rallies: Rally[], index: number, start: Points): SetScore {
+/** Points at which the teams change ends in a deciding set. */
+const CHANGE = 8;
+/** More rallies than this isn't a set to 15. */
+const LONG = 32;
+
+interface Reading {
+  winners: (Side | null)[];
+  target: number;
+  /** First rally after the teams changed ends. */
+  changed: Rally | null;
+}
+
+/** Ways to read a deciding set: the teams change ends when one of them reaches 8, but from
+    the serves alone it isn't always clear when that was. The longest break comes first. */
+function changes(rallies: Rally[], scored: Rally[], winners: (Side | null)[], start: Points): Reading[] {
+  const out: (Reading & { pause: number })[] = [];
+  const top = (list: (Side | null)[]) => Math.max(...list.reduce<Points>((p, w) => (w ? add(p, w) : p), start));
+  winners.forEach((w, i) => {
+    const next = rallies[rallies.indexOf(scored[i]) + 1];
+    // Whoever serves next won this point, and serves from the other end now.
+    if (!w || !next || winners.slice(0, i).includes(null) || top(winners.slice(0, i)) !== CHANGE - 1) return;
+    const flipped = winners.map((x, k) => (x && k >= i ? other(x) : x));
+    if (top(flipped.slice(0, i + 1)) === CHANGE) out.push({ winners: flipped, target: 15, changed: next, pause: next.serve - scored[i].dead });
+  });
+  return out.sort((x, y) => y.pause - x.pause);
+}
+
+/** `deciding`: the sets so far make this the last one, which goes to 15. `changeAt`: when the
+    teams changed ends, set by hand. 0 if they didn't. */
+function scoreSet(rallies: Rally[], index: number, start: Points, deciding: boolean, changeAt: number | null): SetScore {
   const scored = rallies.filter((r) => !r.noPoint);
   const winners = scored.map((r) => rallies[rallies.indexOf(r) + 1]?.serving ?? null);
-  const readings: { winners: (Side | null)[]; target: number }[] = [{ winners, target: index === 4 ? 15 : 25 }];
-  if (index >= 2) {
-    // A deciding set goes to 15, and the teams change sides when one reaches 8.
-    if (index !== 4) readings.push({ winners, target: 15 });
-    winners.forEach((_, i) => {
-      const flipped = winners.map((w, k) => (w && k >= i ? other(w) : w));
-      if (flipped.slice(0, i + 1).includes(null)) return;
-      const at = (n: number) => Math.max(...flipped.slice(0, n).reduce((p, w) => add(p, w!), start));
-      if (at(i) === 7 && at(i + 1) === 8) readings.push({ winners: flipped, target: 15 });
-    });
+  const normal: Reading = { winners, target: 25, changed: null };
+  const unchanged: Reading = { winners, target: 15, changed: null };
+  let readings = [normal];
+  const byHand = changeAt ? rallies.find((r, i) => i > 0 && r.serve >= changeAt - 1e-6) : undefined;
+  if (changeAt && byHand && changeAt >= rallies[0].serve) {
+    const from = rallies.indexOf(byHand);
+    readings = [{ winners: winners.map((w, i) => (w && rallies.indexOf(scored[i]) + 1 >= from ? other(w) : w)), target: 15, changed: byHand }];
+  } else if (index >= 2) {
+    const found = changeAt === 0 ? [] : changes(rallies, scored, winners, start);
+    // Too short to be finished, and nobody has to have reached 8 yet.
+    const early = scored.length < 15 && Math.max(...winners.reduce<Points>((p, w) => (w ? add(p, w) : p), start)) < CHANGE;
+    readings = deciding && early ? [unchanged] : deciding ? [...found, unchanged, ...(index === 4 ? [] : [normal])] : [normal, ...found, unchanged];
+    if (deciding && rallies.length > LONG) readings.sort((x, y) => Number(y === normal) - Number(x === normal));
   }
   let found: ReturnType<typeof complete> = null;
   let used = readings[0];
@@ -74,7 +108,9 @@ function scoreSet(rallies: Rally[], index: number, start: Points): SetScore {
     after.set(scored[i].id, points);
     if (wonAt < 0 && i < scored.length - 1 && isFinal(points, used.target)) wonAt = i;
   });
-  if (found) return { points: found.points, final: true, after, problem: null };
+  const changed = used.changed?.id ?? null;
+  const ended = "(near–far" + (changed ? " as the set began)" : ")");
+  if (found) return { points: found.points, final: true, after, problem: null, changed };
 
   let known = start;
   for (const w of used.winners) if (w) known = add(known, w);
@@ -82,6 +118,7 @@ function scoreSet(rallies: Rally[], index: number, start: Points): SetScore {
   const unknown = used.winners.filter((w) => !w).length;
   const short = used.target - Math.max(...known) - unknown;
   let problem: SetScore["problem"];
+  const sure = index < 2 || used.target === 15;
   if (wonAt >= 0 && index < 2) {
     // The first serve of a new set doesn't tell who won the last point, so the
     // set may have ended earlier: take the longest break after a possible end.
@@ -96,18 +133,28 @@ function scoreSet(rallies: Rally[], index: number, start: Points): SetScore {
   } else if (missing) {
     const next = rallies[rallies.indexOf(missing) + 1];
     problem = { text: "Some serving sides are missing, so the score can't be worked out.", select: next.id };
-  } else if (index < 2 && short > 0) {
-    problem = { text: `Stops at ${show(known)} (near–far) before the last rally, so ${short === 1 ? "a point is" : `at least ${short} points are`} missing.${rallies[0].scoreBefore ? "" : " If the start of the set wasn't filmed, set the score on its first rally."}` };
+  } else if (sure && short > 0) {
+    problem = { text: `Stops at ${show(known)} ${ended} before the last rally, so ${short === 1 ? "a point is" : `at least ${short} points are`} missing.${rallies[0].scoreBefore ? "" : " If the start of the set wasn't filmed, set the score on its first rally."}` };
   } else {
-    problem = { text: `${show(known)} (near–far) before the last rally can't end a set. A rally is missing or extra, or a serving side is wrong.` };
+    problem = { text: `${show(known)} ${ended} before the last rally can't end a set. A rally is missing or extra, or a serving side is wrong.` };
   }
-  return { points: known, final: false, after, problem };
+  return { points: known, final: false, after, problem, changed };
 }
 
 /** One entry per set; null for a set without rallies. */
 export function scores(m: Match): (SetScore | null)[] {
   const sets = Array.from({ length: m.setStarts.length + 1 }, (_, i) => m.rallies.filter((r) => setOf(m, r.serve) === i + 1));
-  const list = sets.map((rallies, i) => (rallies.length ? scoreSet(rallies, i, rallies[0].scoreBefore ?? [0, 0]) : null));
+  const list: (SetScore | null)[] = [];
+  // Sets won, for the team that was near and the one that was far in set 1.
+  const won: Points = [0, 0];
+  let known = true;
+  sets.forEach((rallies, i) => {
+    const deciding = i === 4 || (i === 2 && known && won[0] === 1 && won[1] === 1);
+    const s = rallies.length ? scoreSet(rallies, i, rallies[0].scoreBefore ?? [0, 0], deciding, m.endsChangeAt ?? null) : null;
+    list.push(s);
+    if (!s?.final) known = false;
+    else won[(Number(s.points[1] > s.points[0]) + i + Number(!!m.swappedSets?.includes(1)) + Number(!!m.swappedSets?.includes(i + 1))) % 2]++;
+  });
   // The team that received first in set 1 serves first in set 2, and the teams have changed sides.
   const [a, b] = [sets[0]?.[0]?.serving, sets[1]?.[0]?.serving];
   if (a && b && a !== b && !sets[0][0].scoreBefore && !sets[1][0].scoreBefore && list[1] && !list[1].problem) {

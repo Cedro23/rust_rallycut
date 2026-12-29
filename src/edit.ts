@@ -70,6 +70,8 @@ export const swapEnds = (m: Match, set: number): Match => {
   const now = m.swappedSets ?? [];
   return { ...m, swappedSets: now.includes(set) ? now.filter((n) => n !== set) : [...now, set] };
 };
+/** When the teams changed ends in the deciding set: a time, 0 for not at all, or null to work it out. */
+export const setEndsChange = (m: Match, at: number | null): Match => ({ ...m, endsChangeAt: at });
 export const toggleNoPoint = (m: Match, id: string) => patch(m, id, { noPoint: !get(m, id).r.noPoint });
 
 /** Swaps in detected rallies. Set starts follow the nearest new serve, so sets stay where they were. */
@@ -80,7 +82,7 @@ export function useDetected(m: Match, rallies: Rally[]): Match {
     const near = [...list].sort((a, b) => Math.abs(a.serve - t) - Math.abs(b.serve - t))[0];
     return near && Math.abs(near.serve - t) < 5 ? near.serve : t;
   };
-  return { ...m, rallies: list, setStarts: [...new Set(m.setStarts.map(snap))].sort((a, b) => a - b) };
+  return { ...m, rallies: list, ...(m.endsChangeAt && { endsChangeAt: snap(m.endsChangeAt) }), setStarts: [...new Set(m.setStarts.map(snap))].sort((a, b) => a - b) };
 }
 
 /** Detected rallies in places where the match has none yet. */

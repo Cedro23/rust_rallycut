@@ -293,3 +293,6 @@ dd { margin: 0; }
 .rally-row .side { white-space: nowrap; overflow: hidden; }
 .filter button { white-space: nowrap; }
 .confirm .link { margin-left: 8px; padding: 0; font-size: 12px; }
+.ends-change { display: flex; align-items: center; gap: 10px; margin: 0; padding: 4px 12px; font-size: 12px; color: var(--dim); }
+.ends-change::before, .ends-change::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.set-menu p, .set-menu button { white-space: normal; }

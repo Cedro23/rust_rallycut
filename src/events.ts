@@ -29,16 +29,20 @@ export function endings(m: Match): Map<string, Ending> {
   const out = new Map<string, Ending>();
   scores(m).forEach((s, i) => {
     const rallies = m.rallies.filter((r) => setOf(m, r.serve) === i + 1);
+    const changed = rallies.findIndex((r) => r.id === s?.changed);
+    // The end where the serving team was when the set began, like the points.
+    const side = (r?: Rally): Side | null => (!r?.serving ? null : changed < 0 || rallies.indexOf(r) < changed ? r.serving : r.serving === "near" ? "far" : "near");
     let before = rallies[0]?.scoreBefore ?? [0, 0];
     rallies.forEach((r: Rally, k) => {
       if (r.noPoint) return;
       const after = s?.after.get(r.id);
       // Without a certain score, whoever serves next won the point.
       const first = rallies[0].serving;
-      const winner: Side | null = rallies[k + 1]?.serving ?? (after && first ? (after[0] > before[0] ? "near" : "far") : null);
+      const winner: Side | null = side(rallies[k + 1]) ?? (after && first ? (after[0] > before[0] ? "near" : "far") : null);
       if (after) before = after;
-      if (!winner || !r.serving) return;
-      const won = winner === r.serving ? "server" : "receiver";
+      const server = side(r);
+      if (!winner || !server) return;
+      const won = winner === server ? "server" : "receiver";
       const how = r.how === choice(won) ? r.how : null;
       const length = r.dead - r.serve;
       const suggested = how || r.how === "none" ? null : won === "receiver" && length < SERVE_ERROR ? "serveError" : won === "server" && length < ACE ? "ace" : null;

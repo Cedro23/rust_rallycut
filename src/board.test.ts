@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
-import { board, cardAt, nearTeams } from "./board";
-import { swapEnds } from "./edit";
+import { board, cardAt, nearTeamAt, nearTeams } from "./board";
+import { setEndsChange, swapEnds } from "./edit";
+import { endings } from "./events";
+import { scores } from "./score";
 import type { Match, Side } from "./types";
 
 const margins = { before: 2, after: 1.5 };
@@ -58,4 +60,54 @@ it("keeps the teams in the same order, and can swap the ends of one set", () => 
   expect(swapEnds(swapped, 2).swappedSets).toEqual([]);
   // The first rally decides who team A is, whichever end it's served from.
   expect(nearTeams(match("FN"))).toEqual([1]);
+});
+
+/** A deciding set as it's really played: teams change ends at 8, with a longer break. */
+function decider(random: () => number) {
+  const rallies: { side: Side; server: 0 | 1; points: [number, number] }[] = [];
+  const points: [number, number] = [0, 0];
+  let server: 0 | 1 = 0, change = -1;
+  while (!(Math.max(...points) >= 15 && Math.abs(points[0] - points[1]) >= 2)) {
+    // Team A is near in set 3 until the change.
+    const near = change < 0 ? 0 : 1;
+    const winner = (random() < 0.5 ? 0 : 1) as 0 | 1;
+    points[winner]++;
+    rallies.push({ side: server === near ? "near" : "far", server, points: [...points] });
+    if (change < 0 && points[winner] === 8) change = rallies.length;
+    server = winner;
+  }
+  return { rallies, change, points };
+}
+it("follows the teams through the change of ends at 8 in a deciding set", () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let n = 0; n < 300; n++) {
+    const d = decider(random);
+    const m = match(`${SET2}|${SET2}|${d.rallies.map((r) => (r.side === "near" ? "N" : "F")).join("")}`);
+    const set3 = m.rallies.slice(-d.rallies.length);
+    set3.slice(d.change).forEach((r) => { r.serve += 25; r.dead += 25; });
+    const b = board(m, margins);
+    expect(b.unknown).toEqual([]);
+    expect(b.results[2]).toEqual(d.points);
+    expect(scores(m)[2]!.changed).toBe(set3[d.change].id);
+    set3.forEach((r, i) => {
+      const server = r.serving === "near" ? nearTeamAt(m, r) : 1 - nearTeamAt(m, r)!;
+      expect(server).toBe(d.rallies[i].server);
+      expect(cardAt(b, r.dead + 0.1)!.points).toEqual(d.rallies[i].points);
+      expect(cardAt(b, r.serve)!.serving).toBe(server);
+      // An ace or a serving error depends on who won, so on the teams and not on the ends.
+      const won = d.rallies[i].points[server!] > (d.rallies[i - 1]?.points ?? [0, 0])[server!];
+      expect(endings(m).get(r.id)!.won).toBe(won ? "server" : "receiver");
+    });
+  }
+});
+it("lets the change of ends be set by hand, or left out", () => {
+  const m = match(`${SET2}|${SET2}|NNNNNNNNFFFFFFF`);
+  const set3 = m.rallies.slice(-15);
+  expect(scores(m)[2]).toMatchObject({ points: [15, 0], changed: set3[8].id });
+  expect(scores(setEndsChange(m, 0))[2]).toMatchObject({ changed: null });
+  expect(scores(setEndsChange(m, set3[7].serve))[2]!.changed).toBe(set3[7].id);
+  expect(scores(setEndsChange(m, set3[7].serve))[1]!.changed).toBeNull();
+  // Before 8 nothing has changed yet.
+  expect(scores(match(`${SET2}|${SET2}|NNFFNF`))[2]!.changed).toBeNull();
 });

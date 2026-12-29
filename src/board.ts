@@ -38,6 +38,13 @@ export function nearTeams(m: Match): (Team | null)[] {
   return Array.from({ length: m.setStarts.length + 1 }, (_, i) =>
     first ? ((Number(first === "far") + i + Number(!!m.swappedSets?.includes(i + 1))) % 2) as Team : null);
 }
+/** Which team is near during one rally. In a deciding set the teams change ends at 8 points. */
+export function nearTeamAt(m: Match, rally: Rally, list = scores(m)): Team | null {
+  const set = setOf(m, rally.serve) - 1;
+  const near = nearTeams(m)[set];
+  const changed = m.rallies.find((r) => r.id === list[set]?.changed);
+  return near !== null && changed && rally.serve >= changed.serve ? ((1 - near) as Team) : near;
+}
 /** Points in the order of the teams, given which one is near. */
 export const byTeam = ([n, f]: Points, near: Team | null): [number, number] => (near === 1 ? [f, n] : [n, f]);
 
@@ -59,7 +66,11 @@ export function board(m: Match, margins: Margins): Board {
     if (!s!.final || nearTeam === null) out.unknown.push(i + 1);
 
     let points: Points | null = rallies[0].scoreBefore ?? [0, 0];
-    let serving: Team | null = rallies[0].serving && team(rallies[0].serving);
+    const server = (r: Rally): Team | null => {
+      const near = nearTeamAt(m, r, list);
+      return near === null || !r.serving ? null : ((r.serving === "near" ? near : 1 - near) as Team);
+    };
+    let serving = server(rallies[0]);
     rallies.forEach((r, k) => {
       const after: Points | null = r.noPoint ? points : s!.after.get(r.id) ?? null;
       let scored: Team | null = null;
@@ -80,7 +91,7 @@ export function board(m: Match, margins: Margins): Board {
         note: r.noPoint ? "No point" : !known || scored === null ? "" : last ? `Set ${i + 1}: ${label[scored]} ${show(scored ? [own(after!)[1], own(after!)[0]] : own(after!))}` : how.get(r.id)?.how ? `Point ${label[scored]} · ${HOW[how.get(r.id)!.how!].name}` : `Point ${label[scored]}`,
       });
       if (scored !== null) serving = scored;
-      else if (!r.noPoint) serving = rallies[k + 1]?.serving ? team(rallies[k + 1].serving!) : null;
+      else if (!r.noPoint) serving = rallies[k + 1] ? server(rallies[k + 1]) : null;
       points = after;
     });
     if (s!.final && nearTeam !== null) {

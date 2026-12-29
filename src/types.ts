@@ -44,6 +44,8 @@ export interface Match {
   setStarts: number[];
   /** Sets (1, 2, ...) where the teams are on the other ends than worked out. */
   swappedSets?: number[];
+  /** When the teams changed ends in the deciding set, if it was set by hand. 0 if they didn't. */
+  endsChangeAt?: number | null;
   rallies: Rally[];
   courts: Court[];
 }

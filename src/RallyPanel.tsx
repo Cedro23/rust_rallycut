@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useRef, useState } from "react";
-import { byTeam, names, nearTeams } from "./board";
+import { byTeam, names, nearTeamAt, nearTeams, type Team } from "./board";
 import { clock, longGaps, openMoments, setOf } from "./edit";
 import { choice, endings, HOW } from "./events";
 import { Icon, IconButton, type IconName } from "./Icons";
@@ -8,9 +8,8 @@ import type { How, Match, Rally, Side } from "./types";
 
 const ARROW = { near: "▼", far: "▲" };
 
-/** The team on each end in the set of a rally, or just the ends while the teams have no names. */
-function endNames(match: Match, set: number) {
-  const near = nearTeams(match)[set - 1];
+/** The team on each end, or just the ends while the teams have no names. */
+function endNames(match: Match, near: Team | null) {
   const teams = names(match);
   return near === null || (!match.teamA && !match.teamB) ? { near: "Near", far: "Far" } : { near: teams[near], far: teams[1 - near] };
 }
@@ -27,7 +26,7 @@ export function RallyTools({ match, rally, run, onSide, onScore, onHow }: {
 }) {
   const set = setOf(match, rally.serve);
   const number = match.rallies.filter((r) => setOf(match, r.serve) === set && r.serve <= rally.serve).length;
-  const ends = endNames(match, set);
+  const ends = endNames(match, nearTeamAt(match, rally));
   const ending = endings(match).get(rally.id);
   const tool = (icon: IconName, name: string, key: string, className = "") => (
     <IconButton icon={icon} name={name} tip="below" shortcut={key.toUpperCase()} className={className} onClick={run(key)} />
@@ -82,7 +81,7 @@ export function RallyTools({ match, rally, run, onSide, onScore, onHow }: {
 
 export type Show = "all" | "flagged" | "suggested";
 
-export const RallyList = memo(function RallyList({ match, selected, showing, onShow, onConfirmAll, onSelect, onGo, onRemoveSet, onStartSet, onSwapEnds, waiting }: {
+export const RallyList = memo(function RallyList({ match, selected, showing, onShow, onConfirmAll, onSelect, onGo, onRemoveSet, onStartSet, onSwapEnds, onEndsChange, waiting }: {
   match: Match;
   selected: string | null;
   showing: Show;
@@ -95,6 +94,8 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
   onStartSet: (t: number) => void;
   /** Puts the teams on the other ends in this set. */
   onSwapEnds: (set: number) => void;
+  /** When the teams changed ends in the deciding set: a time, 0 for never, null to work it out. */
+  onEndsChange: (at: number | null) => void;
   /** Moments the teams were ready to play but no rally was found. */
   waiting: number[];
 }) {
@@ -139,8 +140,11 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
           : <p className="hint">No suggestions left. The scoreboard shows what you confirmed.</p>)}
         {sets.map((rallies, i) => {
           if (!all && !rallies.some(shown)) return null;
-          const ends = endNames(match, i + 1);
+          const ends = endNames(match, near[i]);
           const result = score[i]?.final ? byTeam(score[i]!.points, near[i]) : null;
+          const changed = rallies.findIndex((r) => r.id === score[i]?.changed);
+          const other = endNames(match, near[i] === null ? null : ((1 - near[i]!) as Team));
+          const chosen = rallies.findIndex((r) => r.id === selected);
           let before = byTeam(rallies[0]?.scoreBefore ?? [0, 0], near[i]);
           return (
             <section key={i}>
@@ -154,8 +158,11 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
                 <button className="icon-button set-more" aria-label={`More for set ${i + 1}`} aria-expanded={menu === i} onClick={() => setMenu(menu === i ? null : i)}><Icon name="more" size={18} /></button>
                 {menu === i && (
                   <div className="set-menu">
-                    <p>{rallies.length} rallies. {ends.near} is near, {ends.far} is far.</p>
+                    <p>{rallies.length} rallies. {ends.near} is near, {ends.far} is far{changed > 0 && ` until rally ${changed}, then they change`}.</p>
                     <button disabled={near[i] === null} onClick={() => { setMenu(null); onSwapEnds(i + 1); }}>Swap the ends of the teams</button>
+                    {i >= 2 && chosen > 0 && chosen !== changed && <button onClick={() => { setMenu(null); onEndsChange(rallies[chosen].serve); }}>Ends changed before rally {chosen + 1}</button>}
+                    {i >= 2 && changed > 0 && <button onClick={() => { setMenu(null); onEndsChange(0); }}>They never changed ends</button>}
+                    {i >= 2 && match.endsChangeAt != null && <button onClick={() => { setMenu(null); onEndsChange(null); }}>Work out the change again</button>}
                     {i > 0 && <button onClick={() => { setMenu(null); onRemoveSet(i - 1); }}>Join to set {i}</button>}
                   </div>
                 )}
@@ -169,14 +176,16 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
               )}
               {rallies.map((r, n) => {
                 const ending = how.get(r.id);
+                const at = changed > 0 && n >= changed ? other : ends;
                 const points = score[i]?.after.get(r.id);
                 const after = points ? byTeam(points, near[i]) : null;
                 const scored = after ? (after[0] > before[0] ? 0 : after[1] > before[1] ? 1 : null) : null;
                 if (after) before = after;
                 return (
                   <Fragment key={r.id}>
+                    {all && n === changed && n > 0 && <p className="ends-change" title="At 8 points in a deciding set. If it was another rally, select it and use the menu of the set."><span>Teams change ends</span></p>}
                     {hints(r.id)}
-                    {all && gaps.has(r.id) && !moments.has(r.id) && (
+                    {all && gaps.has(r.id) && n !== changed && !moments.has(r.id) && (
                       <button className="gap" onClick={() => onGo(r.serve - gaps.get(r.id)!)}>
                         <Icon name="clock" size={16} /><span>{Math.round(gaps.get(r.id)!)} s without a rally</span><span>Missed one?</span>
                       </button>
@@ -185,7 +194,7 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
                       <button ref={r.id === selected ? current : null} aria-pressed={r.id === selected} className={`rally-row${r.flagged ? " flagged" : ""}`} onClick={() => onSelect(r.id)}>
                         <span className="number">{n + 1}</span>
                         <span>{clock(r.serve - match.start)}</span>
-                        <span className={`side ${r.serving ?? ""}`}>{r.serving ? <><i>{ARROW[r.serving]}</i> {ends[r.serving]}</> : "Who serves?"}{(ending?.how || ending?.suggested) && <em className={ending.how ? "" : "maybe"}>{HOW[(ending.how ?? ending.suggested)!].name}{!ending.how && "?"}</em>}</span>
+                        <span className={`side ${r.serving ?? ""}`}>{r.serving ? <><i>{ARROW[r.serving]}</i> {at[r.serving]}</> : "Who serves?"}{(ending?.how || ending?.suggested) && <em className={ending.how ? "" : "maybe"}>{HOW[(ending.how ?? ending.suggested)!].name}{!ending.how && "?"}</em>}</span>
                         {r.noPoint ? <span className="points none">no point</span> : (
                           <span className="points">{after && <><b className={scored === 0 ? "scored" : ""}>{after[0]}</b>–<b className={scored === 1 ? "scored" : ""}>{after[1]}</b></>}</span>
                         )}
