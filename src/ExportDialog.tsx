@@ -3,6 +3,18 @@ import { api, message, pick } from "./api";
 import { clock } from "./edit";
 import type { Margins, Match, Project } from "./types";
 
+/** How much of the video to keep around each rally. */
+export const MarginFields = ({ margins, onChange }: { margins: Margins; onChange: (m: Margins) => void }) =>
+  ([["before", "Keep before the serve"], ["after", "Keep after the ball is dead"]] as const).map(([key, label]) => (
+    <label key={key} className="row between">
+      {label}
+      <span>
+        <input type="number" min={0} max={20} step={0.5} value={margins[key]}
+          onChange={(e) => onChange({ ...margins, [key]: Math.min(20, Math.max(0, +e.target.value || 0)) })} /> s
+      </span>
+    </label>
+  ));
+
 export function ExportDialog({ project, match, onMargins, onClose }: {
   project: Project;
   match: Match;
@@ -38,21 +50,10 @@ export function ExportDialog({ project, match, onMargins, onClose }: {
       setError(message(e));
     }
   };
-  const margin = (key: keyof Margins, label: string) => (
-    <label>
-      {label}
-      <span>
-        <input type="number" min={0} max={20} step={0.5} value={project.margins[key]}
-          onChange={(e) => onMargins({ ...project.margins, [key]: Math.min(20, Math.max(0, +e.target.value || 0)) })} /> s
-      </span>
-    </label>
-  );
-
   return (
     <dialog ref={ref} onClose={onClose}>
       <h2>Export {match.name}</h2>
-      {margin("before", "Keep before the serve")}
-      {margin("after", "Keep after the ball is dead")}
+      <MarginFields margins={project.margins} onChange={onMargins} />
       {fps > 60.5 && (
         <label>
           Frame rate

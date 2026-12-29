@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import type { Corners } from "./types";
 
 export const CORNER_NAMES = ["near left", "near right", "far right", "far left"];
@@ -19,27 +19,95 @@ function perspective([p0, p1, p2, p3]: Corners) {
   };
 }
 
+// End lines, side lines, net, and the two 3 m lines (6 m and 12 m out of 18).
+const lines: [number, number, number, number, string?][] = [
+  [0, 0, 1, 0], [1, 0, 1, 1], [1, 1, 0, 1], [0, 1, 0, 0], [0, 0.5, 1, 0.5, "net"], [0, 1 / 3, 1, 1 / 3], [0, 2 / 3, 1, 2 / 3],
+];
+
 export function CourtLines({ corners }: { corners: Corners }) {
   const map = perspective(corners);
-  // End lines, side lines, net, and the two 3 m lines (6 m and 12 m out of 18).
-  const lines: [number, number, number, number, string?][] = [
-    [0, 0, 1, 0], [1, 0, 1, 1], [1, 1, 0, 1], [0, 1, 0, 0], [0, 0.5, 1, 0.5, "net"], [0, 1 / 3, 1, 1 / 3], [0, 2 / 3, 1, 2 / 3],
-  ];
   return lines.map(([u1, v1, u2, v2, cls], i) => {
     const [a, b] = [map(u1, v1), map(u2, v2)];
     return <line key={i} className={cls} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />;
   });
 }
 
+const LENS = 190;
+const ZOOM = 4;
+
+/** Round magnifier beside the mouse, showing the picture and the court lines around it. */
+function Lens({ svg, at, corners, visible }: { svg: SVGSVGElement; at: { x: number; y: number }; corners: Corners; visible: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const c = canvas.current!.getContext("2d")!;
+    const video = svg.closest(".picture")!.querySelector("video")!;
+    const box = video.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.current!.width = canvas.current!.height = LENS * dpr;
+    // From here on, coordinates are window pixels around the mouse, enlarged.
+    c.scale(dpr, dpr);
+    c.fillStyle = "#0b0d10";
+    c.fillRect(0, 0, LENS, LENS);
+    const X = (x: number) => (box.left + x * box.width - at.x) * ZOOM + LENS / 2;
+    const Y = (y: number) => (box.top + y * box.height - at.y) * ZOOM + LENS / 2;
+    if (video.readyState >= 2) c.drawImage(video, X(0), Y(0), box.width * ZOOM, box.height * ZOOM);
+    c.lineWidth = 1.5;
+    if (corners.length === 4) {
+      const map = perspective(corners);
+      for (const [u1, v1, u2, v2, net] of lines) {
+        const [a, b] = [map(u1, v1), map(u2, v2)];
+        c.strokeStyle = net ? "#6db3f2" : "#f5b335";
+        c.beginPath();
+        c.moveTo(X(a[0]), Y(a[1]));
+        c.lineTo(X(b[0]), Y(b[1]));
+        c.stroke();
+      }
+    }
+    // Crosshair, open in the middle so that it doesn't cover the corner.
+    const m = LENS / 2;
+    for (const [color, width] of [["#000a", 3], ["#fff", 1]] as const) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.beginPath();
+      for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        c.moveTo(m + x * 7, m + y * 7);
+        c.lineTo(m + x * 34, m + y * 34);
+      }
+      c.stroke();
+    }
+  });
+  const beside = (v: number, size: number) => (v + 28 + LENS > size ? v - 28 - LENS : v + 28);
+  return <canvas ref={canvas} className={`lens${visible ? " visible" : ""}`} style={{ width: LENS, height: LENS, left: beside(at.x, window.innerWidth), top: beside(at.y, window.innerHeight) }} />;
+}
+
 export function CourtEditor({ corners, onChange }: { corners: Corners; onChange: (c: Corners) => void }) {
   const svg = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<number | null>(null);
+  const [mouse, setMouse] = useState<{ x: number; y: number } | null>(null);
+  const [slow, setSlow] = useState(false);
+  const last = useRef({ x: 0, y: 0, at: 0, speed: 0 });
+  const rest = useRef(0);
+  // The magnifier appears when the mouse slows down, and goes when it speeds up again.
+  const follow = (e: PointerEvent) => {
+    const l = last.current;
+    const dt = Math.max(1, e.timeStamp - l.at);
+    const now = Math.hypot(e.clientX - l.x, e.clientY - l.y) / dt;
+    const speed = dt > 200 ? now : 0.7 * l.speed + 0.3 * now;
+    last.current = { x: e.clientX, y: e.clientY, at: e.timeStamp, speed };
+    setMouse({ x: e.clientX, y: e.clientY });
+    if (speed < 0.25) setSlow(true);
+    else if (speed > 0.8) setSlow(false);
+    clearTimeout(rest.current);
+    rest.current = window.setTimeout(() => { last.current.speed = 0; setSlow(true); }, 90);
+  };
+  useLayoutEffect(() => () => clearTimeout(rest.current), []);
   // The drawing area is larger than the picture, so that corners can sit off screen.
   const point = (e: PointerEvent): [number, number] => {
     const b = svg.current!.getBoundingClientRect();
     return [((e.clientX - b.left) / b.width) * 1.5 - 0.25, ((e.clientY - b.top) / b.height) * 1.5 - 0.25];
   };
   return (
+    <>
     <svg
       ref={svg}
       className="court editing"
@@ -55,7 +123,11 @@ export function CourtEditor({ corners, onChange }: { corners: Corners; onChange:
           setDrag(corners.length);
         }
       }}
-      onPointerMove={(e) => drag !== null && onChange(corners.map((c, i) => (i === drag ? point(e) : c)))}
+      onPointerMove={(e) => {
+        follow(e);
+        if (drag !== null) onChange(corners.map((c, i) => (i === drag ? point(e) : c)));
+      }}
+      onPointerLeave={() => { clearTimeout(rest.current); setMouse(null); setSlow(false); }}
       onPointerUp={() => setDrag(null)}
     >
       {corners.length === 4 ? <CourtLines corners={corners} /> : (
@@ -63,5 +135,7 @@ export function CourtEditor({ corners, onChange }: { corners: Corners; onChange:
       )}
       {corners.map((c, i) => <line key={i} className="corner" x1={c[0]} y1={c[1]} x2={c[0]} y2={c[1]} />)}
     </svg>
+    {mouse && svg.current && <Lens svg={svg.current} at={mouse} corners={corners} visible={slow} />}
+    </>
   );
 }

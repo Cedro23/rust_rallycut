@@ -432,7 +432,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
             )}
           </div>
         ) : panel === "settings" ? (
-          <MatchSettings match={match} hasCourt={!!activeCourt} onChange={setMatch} onClose={() => setPanel("rallies")} onCourt={markCourt}
+          <MatchSettings match={match} margins={project.margins} onMargins={(margins) => commit({ ...project, margins })} hasCourt={!!activeCourt} onChange={setMatch} onClose={() => setPanel("rallies")} onCourt={markCourt}
             onStart={moveEdge("start")} onEnd={moveEdge("end")}
             onDelete={() => { commit({ ...project, matches: project.matches.filter((m) => m.id !== match.id) }); selectMatch(null); setNote(`${match.name || "The match"} was deleted. Undo brings it back.`); }} />
         ) : match.rallies.length ? (

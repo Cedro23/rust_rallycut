@@ -1,6 +1,7 @@
 import { clock } from "./edit";
 import { Icon, IconButton } from "./Icons";
-import type { Match } from "./types";
+import { MarginFields } from "./ExportDialog";
+import type { Margins, Match } from "./types";
 
 /** When the match starts and ends, each with a button that moves it to the playhead. */
 export const MatchRange = ({ match, onStart, onEnd }: { match: Match; onStart: () => void; onEnd: () => void }) => (
@@ -10,8 +11,10 @@ export const MatchRange = ({ match, onStart, onEnd }: { match: Match; onStart: (
   </>
 );
 
-export function MatchSettings({ match, hasCourt, onChange, onStart, onEnd, onCourt, onDelete, onClose }: {
+export function MatchSettings({ match, margins, onMargins, hasCourt, onChange, onStart, onEnd, onCourt, onDelete, onClose }: {
   match: Match;
+  margins: Margins;
+  onMargins: (m: Margins) => void;
   hasCourt: boolean;
   onChange: (m: Match) => void;
   onStart: () => void;
@@ -35,6 +38,11 @@ export function MatchSettings({ match, hasCourt, onChange, onStart, onEnd, onCou
         <h3>Where it is in the video</h3>
         <MatchRange match={match} onStart={onStart} onEnd={onEnd} />
         <p className="hint">To make the match longer, move the playhead in "Whole day".</p>
+      </section>
+      <section className="margins">
+        <h3>Time around each rally</h3>
+        <MarginFields margins={margins} onChange={onMargins} />
+        <p className="hint">For every match in this project. You see it on the timeline and with "Only rallies".</p>
       </section>
       <section>
         <h3>Score when the video starts</h3>
