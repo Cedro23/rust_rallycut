@@ -43,7 +43,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcwMTNCM0RENTg3QkMyRTgKUldUb3dudFkzYk1UY0VHT1V4OGNEVFJzTnhCZno4c2xjSG05MnRvOVBYdmRWZnVJbisrcGh3eXgK",
       "endpoints": [
         "https://github.com/Cedro23/rust_rallycut/releases/latest/download/latest.json"
       ],
