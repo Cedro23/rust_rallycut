@@ -731,6 +731,10 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
             is_toss[i] = false;
         }
     }
+    // Something in the picture that is mistaken for a ball, always on the same spot.
+    let hovers = |f: &Flight| (f.p1[0] - f.p0[0]).hypot(f.p1[1] - f.p0[1]) < 26.0;
+    let spots: Vec<[f64; 2]> = play.iter().filter(|f| hovers(f)).map(|f| f.p0).collect();
+    let fixed = |f: &Flight| hovers(f) && spots.iter().filter(|s| (s[0] - f.p0[0]).hypot(s[1] - f.p0[1]) < 20.0).count() >= 12;
     let mut found = Vec::new();
     for (i, f) in play.iter().enumerate() {
         let s = serves[i];
@@ -760,7 +764,12 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
             if service[k] && gap > 0.3 {
                 break; // that's the next serve
             }
-            if g.score < 0.45 {
+            if g.score < 0.45 || fixed(g) {
+                continue;
+            }
+            // A glimpse after a pause is often a ball on the next court.
+            let beside = |p: V3| !(-1.0..11.0).contains(&p[0]);
+            if gap > 0.8 && g.length() < TAIL && (beside(g.a) || beside(g.b)) {
                 continue;
             }
             if (g.b[1] > NET) != side && (g.b[1] - NET).abs() > 1.0 {
