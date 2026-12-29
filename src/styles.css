@@ -153,6 +153,15 @@ aside h2 { font-size: 16px; color: var(--text); }
 .rally-row .side.far { color: var(--far) !important; }
 .segmented .near[aria-pressed="true"] { background: var(--near); color: #10151b; }
 .segmented .far[aria-pressed="true"] { background: var(--far); color: #10151b; }
+.board-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.board-overlay canvas { position: absolute; }
+.board-check { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px; background: linear-gradient(135deg, #6d5a3c, #3f4a55); border-radius: 6px; }
+.board-check canvas { flex: none; }
+.board-check > div { flex: 1; min-width: 130px; display: grid; gap: 4px; justify-items: start; }
+.board-check .hint { color: #d5dae0; }
+.board-check .link { color: #fff; text-decoration: underline; padding: 0; }
+.board-check .check { flex-basis: 100%; justify-content: flex-start; }
+.board-check .check input { width: 16px; }
 .lens { position: fixed; z-index: 30; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 4px 18px #000a; pointer-events: none; opacity: 0; transition: opacity .12s; }
 .lens.visible { opacity: 1; }
 .court line.corner { stroke-width: 14px; stroke-linecap: round; opacity: 1; cursor: grab; }

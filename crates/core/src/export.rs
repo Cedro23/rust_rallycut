@@ -3,7 +3,8 @@ use crate::{
     ffmpeg::{self, Quality},
     project::{Piece, Project},
 };
-use serde::Serialize;
+use base64::Engine;
+use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -19,6 +20,18 @@ pub struct Chapters {
     pub duration: f64,
 }
 
+/// Pictures laid over the video, such as the scoreboard. The interface draws them.
+#[derive(Debug, Default, Deserialize)]
+pub struct Overlay {
+    /// PNG files in base64.
+    pub images: Vec<String>,
+    /// Position of the pictures in the video.
+    pub x: u32,
+    pub y: u32,
+    /// From and until when, in day time, and which picture.
+    pub shown: Vec<(f64, f64, usize)>,
+}
+
 struct Plan {
     pieces: Vec<(Piece, u64)>, // with their length in output frames
     num: u32,
@@ -30,7 +43,7 @@ struct Plan {
 impl Plan {
     fn new(p: &Project, match_id: &str, keep_rate: bool) -> Result<Plan, String> {
         let m = p.find_match(match_id)?;
-        let pieces = p.pieces(&m.clips(p.margins));
+        let pieces = p.pieces(&m.clips(p.margins, !p.scoreboard.off));
         let first = pieces.first().ok_or("This match has no rallies yet.")?;
         let s = &p.sources[first.source];
         let (num, den) = if keep_rate { (s.fps_num, s.fps_den) } else { ffmpeg::halved_rate(s.fps_num, s.fps_den) };
@@ -104,6 +117,7 @@ pub fn export(
     match_id: &str,
     out: &Path,
     keep_rate: bool,
+    overlay: &Overlay,
     cancel: &AtomicBool,
     progress: &dyn Fn(f64),
 ) -> Result<(), String> {
@@ -120,6 +134,13 @@ pub fn export(
     let stem = out.file_stem().unwrap_or_default().to_string_lossy();
     let tmp = TempDir(out.with_file_name(format!(".{stem}.rallycut-{}", std::process::id())));
     fs::create_dir_all(&tmp.0).map_err(|e| format!("Can't write next to {}: {e}", out.display()))?;
+
+    let picture = |i: usize| tmp.0.join(format!("over{i:04}.png"));
+    for (i, image) in overlay.images.iter().enumerate() {
+        let png = base64::engine::general_purpose::STANDARD.decode(image).map_err(|e| format!("Bad scoreboard picture: {e}"))?;
+        fs::write(picture(i), png).map_err(|e| e.to_string())?;
+    }
+    let offsets: Vec<f64> = p.sources.iter().scan(0.0, |at, s| { let o = *at; *at += s.duration; Some(o) }).collect();
 
     // The graphics card is tried first; if it refuses, every clip is redone on
     // the processor, because clips can only be joined when encoded the same way.
@@ -141,10 +162,23 @@ pub fn export(
                 a.extend(["-f", "lavfi", "-i", &format!("anullsrc=r=48000:cl=stereo:d={secs:.6}")].map(String::from));
             }
             let audio = if s.has_audio { "0:a:0" } else { "1:a:0" };
+            // Pictures shown during this clip, with times from its start.
+            let start = offsets[piece.source] + piece.start;
+            let shown: Vec<_> = overlay.shown.iter()
+                .map(|(from, to, i)| (from - start, to - start, *i))
+                .filter(|(from, to, i)| *to > 0.0 && *from < secs && *i < overlay.images.len())
+                .collect();
+            let first = if s.has_audio { 1 } else { 2 };
+            let mut over = String::new();
+            for (k, (from, to, image)) in shown.iter().enumerate() {
+                a.extend(["-i".into(), picture(*image).to_string_lossy().into_owned()]);
+                // The end is left out, so that one picture follows the other without both showing.
+                over.push_str(&format!("[v{k}];[v{k}][{}:v]overlay={}:{}:enable='gte(t,{from:.4})*lt(t,{to:.4})'", first + k, overlay.x, overlay.y));
+            }
             a.push("-filter_complex".into());
             a.push(format!(
                 "[0:v:0]fps={num}/{den}:start_time=0,scale={w}:{h}:force_original_aspect_ratio=decrease,\
-                 pad={w}:{h}:-1:-1,setsar=1,tpad=stop={frames}:stop_mode=clone,trim=end_frame={frames}[v];\
+                 pad={w}:{h}:-1:-1,setsar=1,tpad=stop={frames}:stop_mode=clone,trim=end_frame={frames}{over}[v];\
                  [{audio}]aresample=48000:async=1:first_pts=0,aformat=sample_fmts=s16:channel_layouts=stereo,\
                  apad=whole_len={samples},atrim=end_sample={samples}[a]"
             ));

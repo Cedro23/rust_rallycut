@@ -38,6 +38,8 @@ export interface Match {
   start: number;
   end: number;
   setStarts: number[];
+  /** The teams didn't simply change sides before the deciding set. */
+  deciderSwapped?: boolean;
   rallies: Rally[];
   courts: Court[];
 }
@@ -45,12 +47,20 @@ export interface Margins {
   before: number;
   after: number;
 }
+/** How the exported video shows the score. */
+export interface Scoreboard {
+  off: boolean;
+  /** "tl", "tr", "bl" or "br". */
+  corner: string;
+}
 export interface Project {
   version: number;
   name: string;
   sources: Source[];
   matches: Match[];
   margins: Margins;
+  /** Missing means on, in the default corner. */
+  scoreboard?: Scoreboard;
 }
 export interface Job {
   id: number;

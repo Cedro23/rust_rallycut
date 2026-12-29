@@ -40,11 +40,13 @@ fn project(dir: &Path) -> Project {
             id: "m".into(), name: "M".into(), team_a: "AAA".into(), team_b: "BBB".into(),
             start: 0.0, end: 20.0,
             set_starts: vec![14.0],
+            decider_swapped: false,
             // The second rally runs across the two files.
             rallies: vec![rally(3.0, 4.0), rally(9.0, 11.0), rally(16.0, 17.0)],
             courts: vec![],
         }],
         margins: Margins { before: 1.0, after: 1.0 },
+        scoreboard: Default::default(),
     }
 }
 
@@ -53,7 +55,7 @@ fn export_contains_exactly_the_rallies() {
     let dir = tempfile::tempdir().unwrap();
     let p = project(dir.path());
     let out = dir.path().join("out.mp4");
-    export::export(&p, "m", &out, false, &AtomicBool::new(false), &|_| {}).unwrap();
+    export::export(&p, "m", &out, false, &Default::default(), &AtomicBool::new(false), &|_| {}).unwrap();
 
     // Seconds 2-4, 8-11 and 15-17 of the day, at 50 frames per second.
     let expected: Vec<u32> = [2, 3, 4, 8, 9, 10, 11, 15, 16, 17].into();
@@ -79,7 +81,7 @@ fn never_overwrites_the_original() {
     let dir = tempfile::tempdir().unwrap();
     let p = project(dir.path());
     let src = Path::new(&p.sources[0].path);
-    assert!(export::export(&p, "m", src, false, &AtomicBool::new(false), &|_| {}).is_err());
+    assert!(export::export(&p, "m", src, false, &Default::default(), &AtomicBool::new(false), &|_| {}).is_err());
     assert!(ffmpeg::probe(src, "x".into()).is_ok());
 }
 
@@ -98,14 +100,15 @@ fn preview_keeps_time() {
 fn close_rallies_are_joined_and_sets_are_kept_apart() {
     let mut m = Match {
         id: "m".into(), name: "".into(), team_a: "".into(), team_b: "".into(), start: 0.0, end: 100.0,
-        set_starts: vec![], rallies: vec![rally(10.0, 12.0), rally(14.0, 16.0)], courts: vec![],
+        set_starts: vec![], decider_swapped: false, rallies: vec![rally(10.0, 12.0), rally(14.0, 16.0)], courts: vec![],
     };
     let margins = Margins { before: 2.0, after: 1.5 };
-    assert_eq!(m.clips(margins), [Clip { start: 8.0, end: 17.5, set: 1 }]);
+    assert_eq!(m.clips(margins, false), [Clip { start: 8.0, end: 17.5, set: 1 }]);
     m.set_starts = vec![13.0];
-    assert_eq!(m.clips(margins), [Clip { start: 8.0, end: 13.5, set: 1 }, Clip { start: 13.5, end: 17.5, set: 2 }]);
+    assert_eq!(m.clips(margins, false), [Clip { start: 8.0, end: 13.5, set: 1 }, Clip { start: 13.5, end: 17.5, set: 2 }]);
     m.rallies[1].no_point = true;
-    assert_eq!(m.clips(margins), [Clip { start: 8.0, end: 13.5, set: 1 }]);
+    assert_eq!(m.clips(margins, true).len(), 2);
+    assert_eq!(m.clips(margins, false), [Clip { start: 8.0, end: 13.5, set: 1 }]);
 }
 
 #[test]
@@ -117,4 +120,21 @@ fn project_survives_saving() {
     p.save(&path).unwrap();
     let q = Project::load(&path).unwrap();
     assert_eq!(serde_json::to_string(&p).unwrap(), serde_json::to_string(&q).unwrap());
+}
+
+#[test]
+fn pictures_are_laid_over_the_right_moments() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = project(dir.path());
+    // A white picture as large as the video, so that its frames are all white.
+    let png = dir.path().join("white.png");
+    assert!(Command::new("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", "color=white:s=320x180", "-frames:v", "1"]).arg(&png).status().unwrap().success());
+    let image = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, std::fs::read(&png).unwrap());
+    // In the first clip (day 2-5), and across the two files (day 9.5-10.5).
+    let overlay = export::Overlay { images: vec![image], x: 0, y: 0, shown: vec![(3.0, 3.5, 0), (9.5, 10.5, 0)] };
+    let out = dir.path().join("out.mp4");
+    export::export(&p, "m", &out, false, &overlay, &AtomicBool::new(false), &|_| {}).unwrap();
+    let white: Vec<usize> = levels(&out).iter().enumerate().filter(|(_, l)| **l > 240.0).map(|(i, _)| i).collect();
+    let expected: Vec<usize> = (50..75).chain(225..275).collect();
+    assert_eq!(white, expected);
 }

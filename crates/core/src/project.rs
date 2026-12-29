@@ -7,6 +7,15 @@ use std::{fs, io::Write, path::Path};
 
 pub const VERSION: u32 = 1;
 
+/// How the exported video shows the score. On unless switched off.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scoreboard {
+    pub off: bool,
+    /// Which corner: "tl", "tr", "bl" or "br". Only the interface uses it.
+    pub corner: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
@@ -15,6 +24,8 @@ pub struct Project {
     pub sources: Vec<Source>,
     pub matches: Vec<Match>,
     pub margins: Margins,
+    #[serde(default)]
+    pub scoreboard: Scoreboard,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,6 +61,10 @@ pub struct Match {
     pub end: f64,
     /// Where sets 2, 3, ... begin. Set 1 begins with the match.
     pub set_starts: Vec<f64>,
+    /// Sides are drawn again for a deciding set. True when the teams didn't
+    /// simply change sides as they do before the other sets.
+    #[serde(default)]
+    pub decider_swapped: bool,
     pub rallies: Vec<Rally>,
     pub courts: Vec<Court>,
 }
@@ -121,9 +136,9 @@ impl Match {
 
     /// Clips with margins applied. Overlapping ones are joined so that no
     /// footage is ever shown twice.
-    /// Rallies without a point are left out, because nothing in the video explains them yet.
-    pub fn clips(&self, m: Margins) -> Vec<Clip> {
-        let mut rallies: Vec<&Rally> = self.rallies.iter().filter(|r| r.dead > r.serve && !r.no_point).collect();
+    /// Rallies without a point are only kept with a scoreboard, which explains them.
+    pub fn clips(&self, m: Margins, no_point: bool) -> Vec<Clip> {
+        let mut rallies: Vec<&Rally> = self.rallies.iter().filter(|r| r.dead > r.serve && (no_point || !r.no_point)).collect();
         rallies.sort_by(|a, b| a.serve.total_cmp(&b.serve));
         let mut out: Vec<Clip> = Vec::new();
         for r in rallies {

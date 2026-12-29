@@ -7,6 +7,7 @@ import { ExportDialog } from "./ExportDialog";
 import { Player, type PlayerHandle } from "./Player";
 import { Dialog } from "./Dialog";
 import { Icon, IconButton, type IconName } from "./Icons";
+import { BoardOverlay } from "./BoardView";
 import { ServeCue } from "./ServeCue";
 import { Sight } from "./Sight";
 import { MatchRange, MatchSettings } from "./MatchSettings";
@@ -64,7 +65,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const match = project.matches.find((m) => m.id === matchId) ?? null;
   const rally = match?.rallies.find((r) => r.id === rallyId) ?? null;
   const day = edit.dayLength(project);
-  const clips = useMemo(() => (match ? edit.clips(match, project.margins) : []), [match, project.margins]);
+  const clips = useMemo(() => (match ? edit.clips(match, project.margins, !project.scoreboard?.off) : []), [match, project.margins, project.scoreboard]);
 
   useEffect(() => {
     try {
@@ -359,7 +360,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
         <IconButton icon="undo" name="Undo" shortcut="Ctrl Z" onClick={undo} disabled={!history.past.length} />
         <IconButton icon="redo" name="Redo" shortcut="Ctrl Y" onClick={redo} disabled={!history.future.length} />
         <button className="with-icon strong" disabled={!match} onClick={openFind("simple")}><Icon name="find" />Find rallies</button>
-        <button className="with-icon primary" disabled={!match?.rallies.some((r) => !r.noPoint)} onClick={() => { player.current?.pause(); setExporting(true); }}><Icon name="export" />Export match</button>
+        <button className="with-icon primary" disabled={!match?.rallies.length} onClick={() => { player.current?.pause(); setExporting(true); }}><Icon name="export" />Export match</button>
         <IconButton icon="more" name="More" className="menu-button" aria-expanded={menu} onClick={() => setMenu((m) => !m)} />
         {menu && (
           <div className="menu">
@@ -381,6 +382,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
           {!court && !playing && activeCourt && !(sight && hereReady) && (
             <svg className="court" viewBox="0 0 1 1" preserveAspectRatio="none"><CourtLines corners={activeCourt.corners} /></svg>
           )}
+          {!court && hereReady && match && cutOnly && !project.scoreboard?.off && <BoardOverlay project={project} match={match} time={time} />}
           {!court && hereReady && match && rally && time >= rally.serve - project.margins.before - 0.05 && time <= rally.dead + project.margins.after && (
             <ServeCue match={match} rally={rally} time={time} onSide={setSide} />
           )}
@@ -528,7 +530,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
           details={detecting === "details"} onMarkCourt={markCourt}
           onStarted={refresh} onUse={(r) => { setMatch(edit.useDetected(match, r)); setRallyId(null); }} onAdd={(r) => setMatch(edit.addDetected(match, r))} onGo={seek} onClose={() => setDetecting(false)} />
       )}
-      {exporting && match && <ExportDialog project={project} match={match} onMargins={(margins) => commit({ ...project, margins })} onClose={() => setExporting(false)} />}
+      {exporting && match && <ExportDialog project={project} match={match} onMargins={(margins) => commit({ ...project, margins })} onMatch={setMatch} onScoreboard={(scoreboard) => commit({ ...project, scoreboard })} onClose={() => setExporting(false)} />}
     </div>
   );
 }

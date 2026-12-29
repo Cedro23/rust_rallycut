@@ -31,7 +31,7 @@ export function MatchSettings({ match, margins, onMargins, hasCourt, onChange, o
       <div className="row between"><h2>Match settings</h2><IconButton icon="close" name="Close" onClick={onClose} /></div>
       <div className="fields">
         <label className="wide">Match name<input value={match.name} onChange={(e) => onChange({ ...match, name: e.target.value })} /></label>
-        {team("teamA", "Team A", "AAA")}
+        {team("teamA", "Team A, serves first", "AAA")}
         {team("teamB", "Team B", "BBB")}
       </div>
       <section>

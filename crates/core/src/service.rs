@@ -59,6 +59,8 @@ struct ExportArg {
     #[serde(default)]
     out: PathBuf,
     keep_rate: bool,
+    #[serde(default)]
+    overlay: export::Overlay,
 }
 
 #[derive(Deserialize)]
@@ -310,7 +312,7 @@ impl Service {
                 let name = a.project.find_match(&a.match_id)?.name.clone();
                 let target = a.match_id.clone();
                 reply(self.jobs.add("export", &target, format!("Export of {name}"), move |cancel, progress| {
-                    export::export(&a.project, &a.match_id, &a.out, a.keep_rate, cancel, progress)?;
+                    export::export(&a.project, &a.match_id, &a.out, a.keep_rate, &a.overlay, cancel, progress)?;
                     Ok(a.out.to_string_lossy().into_owned())
                 }))
             }
