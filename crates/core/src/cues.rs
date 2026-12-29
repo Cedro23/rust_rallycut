@@ -31,6 +31,8 @@ pub struct Cues {
     pub ready: Vec<Ready>,
     /// Whistles that sound like the referee of this court.
     pub whistles: Vec<Whistle>,
+    /// Twice a second: time, people behind the near end line, and people on the near half.
+    pub near: Vec<[f64; 3]>,
 }
 
 /// How far people move in half a second, in body heights, when they count as standing.
@@ -62,10 +64,17 @@ impl Cues {
     pub fn whistled(&self, serve: f64) -> bool {
         self.whistles.iter().any(|w| WHISTLE_BEFORE.contains(&(serve - w.from)))
     }
+    /// Six players on the near half and nobody behind the line: the other team serves.
+    pub fn near_receives(&self, serve: f64) -> bool {
+        let before: Vec<_> = self.near.iter().filter(|n| (-2.6..0.1).contains(&(n[0] - serve))).collect();
+        let mean = |k: usize| before.iter().map(|n| n[k]).sum::<f64>() / before.len() as f64;
+        before.len() >= 3 && mean(1) < 0.1 && mean(2) > 5.7
+    }
     /// The same cues with times counted from `t0`.
     pub fn since(&self, t0: f64) -> Cues {
         Cues {
             ready: self.ready.iter().map(|r| r.later(-t0)).collect(),
+            near: self.near.iter().map(|n| [n[0] - t0, n[1], n[2]]).collect(),
             whistles: self.whistles.iter().map(|w| Whistle { from: w.from - t0, to: w.to - t0, ..*w }).collect(),
         }
     }
@@ -74,6 +83,18 @@ impl Cues {
 /// On or right next to our court.
 pub fn on_court(cam: &Camera, p: &Person) -> bool {
     cam.floor((p[0] + p[2] / 2.0) as f64, (p[1] + p[3]) as f64).is_some_and(|[x, y]| (-1.0..10.0).contains(&x) && (-4.0..22.0).contains(&y))
+}
+
+/// For every picture, how many people are behind the near end line and on the near half.
+pub fn near_half<'a>(frames: &[Vec<Person>], camera: &dyn Fn(f64) -> &'a Camera) -> Vec<[f64; 3]> {
+    frames.iter().enumerate().map(|(i, f)| {
+        let t = i as f64 / people::RATE;
+        let cam = camera(t);
+        let depth: Vec<f64> = f.iter().filter(|p| p[4] > 0.3 && on_court(cam, p))
+            .filter_map(|p| cam.floor((p[0] + p[2] / 2.0) as f64, (p[1] + p[3]) as f64)).map(|q| q[1]).collect();
+        let count = |range: std::ops::Range<f64>| depth.iter().filter(|y| range.contains(y)).count() as f64;
+        [t, count(-4.0..-0.3), count(-0.3..9.0)]
+    }).collect()
 }
 
 /// `frames` are twice a second, the first one at time 0.
@@ -225,5 +246,14 @@ mod tests {
         assert!(found.iter().all(|w| w.pitch == 2900.0));
         // Whistles that have nothing to do with our serves aren't used.
         assert!(ours(&all[10..], &ready).is_empty());
+    }
+
+    #[test]
+    fn six_players_on_the_near_half_receive() {
+        let at = |behind: f64, on: f64| Cues { near: (0..20).map(|i| [i as f64 / 2.0, behind, on]).collect(), ..Default::default() };
+        assert!(at(0.0, 6.0).near_receives(8.0));
+        // Somebody serves from behind the line, or outside the picture.
+        assert!(!at(1.0, 6.0).near_receives(8.0) && !at(0.0, 5.0).near_receives(8.0));
+        assert!(!Cues::default().near_receives(8.0));
     }
 }

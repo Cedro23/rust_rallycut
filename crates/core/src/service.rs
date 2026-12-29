@@ -192,17 +192,18 @@ fn cameras(a: &DetectArg) -> Result<Vec<(f64, detect::Camera)>, String> {
 
 /// Waiting players and the referee's whistles, in day time. None if the search hasn't looked at them yet.
 fn match_cues(a: &DetectArg, cams: &[(f64, detect::Camera)]) -> Result<Option<Cues>, String> {
-    let (mut ready, mut whistles) = (Vec::new(), Vec::new());
+    let (mut ready, mut whistles, mut near) = (Vec::new(), Vec::new(), Vec::new());
     for (s, preview, from, to, offset) in parts(a)? {
         let Some((t0, frames, heard)) = cues::load(&s, &preview, from, to) else { return Ok(None) };
         let camera = |t: f64| cams.iter().rev().find(|(c, _)| *c <= t + t0 + offset).map_or(&cams[0].1, |(_, c)| c);
         let aspect = s.width as f64 / s.height.max(1) as f64;
         let inside = |r: &cues::Ready| r.to > from && r.to < to;
         ready.extend(cues::ready(&frames, aspect, &camera).into_iter().map(|r| r.later(t0)).filter(inside).map(|r| r.later(offset)));
+        near.extend(cues::near_half(&frames, &camera).into_iter().map(|n| [n[0] + t0 + offset, n[1], n[2]]));
         whistles.extend(heard.into_iter().map(|w| sound::Whistle { from: w.from + offset, to: w.to + offset, ..w }));
     }
     let whistles = cues::ours(&whistles, &ready);
-    Ok(Some(Cues { ready, whistles }))
+    Ok(Some(Cues { ready, whistles, near }))
 }
 
 fn detected(a: &DetectArg) -> Result<Detected, String> {

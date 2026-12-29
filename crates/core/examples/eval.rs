@@ -17,7 +17,8 @@ fn main() {
             let ready: Vec<_> = cues::ready(&people, aspect, &camera).into_iter().map(|r| r.later(c0)).filter(|r| r.to > m.start && r.to < m.end).collect();
             let whistles = cues::ours(&whistles, &ready);
             println!("teams ready {} times, {} whistles", ready.len(), whistles.len());
-            let c = cues::Cues { ready, whistles };
+            let near = cues::near_half(&people, &camera).into_iter().map(|n| [n[0] + c0, n[1], n[2]]).collect();
+            let c = cues::Cues { ready, whistles, near };
             println!("sure moments {:.1?}", c.ready.iter().filter(|r| c.sure(r)).map(|r| r.to).collect::<Vec<_>>());
             c.since(t0)
         }).unwrap_or_default();

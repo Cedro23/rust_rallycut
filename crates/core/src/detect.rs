@@ -798,7 +798,7 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
             serve: f.t0 - s.back,
             dead: end + fall.clamp(0.0, 0.9) + 0.25,
             score,
-            side: if s.far { Side::Far } else { Side::Near },
+            side: if s.far || cues.near_receives(f.t0 - s.back) { Side::Far } else { Side::Near },
             alone: ready.is_none() && !whistled,
         });
     }
