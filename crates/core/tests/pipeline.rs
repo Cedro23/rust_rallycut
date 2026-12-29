@@ -40,6 +40,7 @@ fn project(dir: &Path) -> Project {
             id: "m".into(), name: "M".into(), team_a: "AAA".into(), team_b: "BBB".into(),
             start: 0.0, end: 20.0,
             set_starts: vec![14.0],
+            start_score: Some([1, 0]),
             // The second rally runs across the two files.
             rallies: vec![rally(3.0, 4.0), rally(9.0, 11.0), rally(16.0, 17.0)],
             courts: vec![],
@@ -98,7 +99,7 @@ fn preview_keeps_time() {
 fn close_rallies_are_joined_and_sets_are_kept_apart() {
     let mut m = Match {
         id: "m".into(), name: "".into(), team_a: "".into(), team_b: "".into(), start: 0.0, end: 100.0,
-        set_starts: vec![], rallies: vec![rally(10.0, 12.0), rally(14.0, 16.0)], courts: vec![],
+        set_starts: vec![], start_score: None, rallies: vec![rally(10.0, 12.0), rally(14.0, 16.0)], courts: vec![],
     };
     let margins = Margins { before: 2.0, after: 1.5 };
     assert_eq!(m.clips(margins), [Clip { start: 8.0, end: 17.5, set: 1 }]);

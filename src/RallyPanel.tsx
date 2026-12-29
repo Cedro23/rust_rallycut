@@ -1,6 +1,7 @@
 import { Fragment, memo, useEffect, useRef } from "react";
 import { clock, longGaps, setOf } from "./edit";
 import { Icon, IconButton, type IconName } from "./Icons";
+import { scores, show } from "./score";
 import type { Match, Rally, Side } from "./types";
 
 /** What can be done with the selected rally. */
@@ -43,7 +44,7 @@ export function RallyTools({ match, rally, run, onSide }: {
   );
 }
 
-export const RallyList = memo(function RallyList({ match, selected, onlyFlagged, onOnlyFlagged, onSelect, onGo, onRemoveSet }: {
+export const RallyList = memo(function RallyList({ match, selected, onlyFlagged, onOnlyFlagged, onSelect, onGo, onRemoveSet, onStartSet }: {
   match: Match;
   selected: string | null;
   onlyFlagged: boolean;
@@ -51,12 +52,14 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
   onSelect: (id: string) => void;
   onGo: (t: number) => void;
   onRemoveSet: (index: number) => void;
+  onStartSet: (t: number) => void;
 }) {
   const current = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     current.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
   const gaps = longGaps(match);
+  const score = scores(match);
   const flagged = match.rallies.filter((r) => r.flagged).length;
   const sets = Array.from({ length: match.setStarts.length + 1 }, (_, i) => match.rallies.filter((r) => setOf(match, r.serve) === i + 1));
   return (
@@ -71,8 +74,16 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
           <section key={i}>
             <h3>
               Set {i + 1} <small>{rallies.length} {rallies.length === 1 ? "rally" : "rallies"}</small>
+              {score[i]?.final && <span className="score" title="Worked out from who serves next, near side first. Compare it with the real score: a missing point of the losing team can't be noticed.">{show(score[i]!.points)}</span>}
               {i > 0 && <button className="link" onClick={() => onRemoveSet(i - 1)}>Join to set {i}</button>}
             </h3>
+            {!onlyFlagged && score[i]?.problem && (
+              <p className="odd">
+                {score[i]!.problem!.text}{" "}
+                {score[i]!.problem!.select && <button className="link" onClick={() => onSelect(score[i]!.problem!.select!)}>Show it</button>}
+                {score[i]!.problem!.newSetAt && <button className="link" onClick={() => onStartSet(score[i]!.problem!.newSetAt!)}>Start set {i + 2} there</button>}
+              </p>
+            )}
             {rallies.map((r, n) => (
               <Fragment key={r.id}>
                 {!onlyFlagged && gaps.has(r.id) && (
@@ -86,6 +97,7 @@ export const RallyList = memo(function RallyList({ match, selected, onlyFlagged,
                     <span>{clock(r.serve - match.start)}</span>
                     <span>{(r.dead - r.serve).toFixed(1)} s</span>
                     <span>{r.noPoint ? "No point" : r.serving === "near" ? "Near" : r.serving === "far" ? "Far" : ""}</span>
+                    <span>{score[i]?.after.has(r.id) ? show(score[i]!.after.get(r.id)!) : ""}</span>
                     <span className="flag">{r.flagged && <><Icon name="flag" size={16} /><span className="sr">To check</span></>}</span>
                   </button>
                 )}

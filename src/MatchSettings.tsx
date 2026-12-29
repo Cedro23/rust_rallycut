@@ -37,6 +37,19 @@ export function MatchSettings({ match, hasCourt, onChange, onStart, onEnd, onCou
         <p className="hint">To make the match longer, move the playhead in "Whole day".</p>
       </section>
       <section>
+        <h3>Score when the video starts</h3>
+        <p className="hint">Only if filming started late. "Near" is the side closest to the camera.</p>
+        <div className="fields">
+          {(["Near", "Far"] as const).map((side, i) => (
+            <label key={side}>{side}<input type="number" min={0} max={40} value={match.startScore?.[i] ?? 0} onChange={(e) => {
+              const v: [number, number] = [...(match.startScore ?? [0, 0])];
+              v[i] = Math.min(40, Math.max(0, Math.floor(+e.target.value) || 0));
+              onChange({ ...match, startScore: v[0] || v[1] ? v : null });
+            }} /></label>
+          ))}
+        </div>
+      </section>
+      <section>
         <h3>Court</h3>
         <p className="hint">{hasCourt ? "Marked. Adjust it again if the camera moves during the match." : "Not marked yet. The corners are needed to find the rallies."}</p>
         <button className={`with-icon${hasCourt ? "" : " primary"}`} onClick={onCourt}><Icon name="court" />{hasCourt ? "Adjust court" : "Mark court"}</button>

@@ -303,6 +303,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const removeSet = useCallback((i: number) => match && setMatch({ ...match, setStarts: match.setStarts.filter((_, k) => k !== i) }), [match, setMatch]);
 
   const moveEdge = (edge: "start" | "end") => () => match && attempt(() => commit(edit.moveMatchEdge(project, match.id, edge, time)));
+  const startSet = useCallback((t: number) => match && setMatch(edit.toggleSetStart(match, t)), [match, setMatch]);
   const markCourt = () => {
     player.current?.pause();
     setDetecting(false);
@@ -437,7 +438,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
         ) : match.rallies.length ? (
           <>
             {rally ? <RallyTools match={match} rally={rally} run={run} onSide={setSide} /> : <p className="hint tools">Select a rally to change it, or press ↓ for the next one.</p>}
-            <RallyList match={match} selected={rallyId} onlyFlagged={onlyFlagged} onOnlyFlagged={setOnlyFlagged} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} />
+            <RallyList match={match} selected={rallyId} onlyFlagged={onlyFlagged} onOnlyFlagged={setOnlyFlagged} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} onStartSet={startSet} />
           </>
         ) : (
           <div className="settings">

@@ -36,6 +36,8 @@ export interface Match {
   start: number;
   end: number;
   setStarts: number[];
+  /** Points already played when the video starts, near side first. */
+  startScore?: [number, number] | null;
   rallies: Rally[];
   courts: Court[];
 }

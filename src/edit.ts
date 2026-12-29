@@ -1,5 +1,6 @@
 // Every change to a match, as plain functions. They throw a message that is
 // shown to the user when a change makes no sense.
+import { scores, show } from "./score";
 import type { Court, Detected, Margins, Match, Project, Rally, Side } from "./types";
 
 export const MIN_RALLY = 0.2;
@@ -163,6 +164,7 @@ export function describe(m: Match, d: Detected, threshold: number, version: stri
       `End off by: ${s.endError.toFixed(2)} s typical, ${s.worstEnd.toFixed(1)} s at worst`,
     );
   }
+  lines.push(`Score from the serves: ${scores(m).map((x) => (x ? `${show(x.points)}${x.final ? "" : " (not a final score)"}` : "no rallies")).join(", ")}`);
   lines.push(`Sets start at: ${list([m.start, ...m.setStarts])}`, `Camera moved around: ${list(d.cameraMoved)}`);
   return lines.join("\n");
 }
