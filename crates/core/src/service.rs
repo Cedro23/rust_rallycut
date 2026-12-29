@@ -87,6 +87,54 @@ struct Detected {
     camera_moved: Vec<f64>,
 }
 
+#[derive(Deserialize)]
+struct SightArg {
+    from: f64,
+    to: f64,
+    #[serde(flatten)]
+    detect: DetectArg,
+}
+
+/// What the search sees during a short part of a match. Times count from the start of the day.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Sight {
+    /// Every place that looked like a ball: time, then x, y, certainty and width for each.
+    spots: Vec<(f64, Vec<[f32; 4]>)>,
+    flights: Vec<detect::Seen>,
+    nets: Vec<(f64, [[f64; 2]; 4])>,
+}
+
+fn sight(a: &SightArg) -> Result<Sight, String> {
+    let cams = cameras(&a.detect)?;
+    let mut out = Sight { spots: vec![], flights: vec![], nets: cams.iter().map(|(t, c)| (*t, c.net())).collect() };
+    for (s, preview, from, to, offset) in parts(&a.detect)? {
+        // Some extra on both sides, so that flights aren't cut off.
+        let (lo, hi) = ((a.from - offset - 5.0).max(from), (a.to - offset + 5.0).min(to));
+        if hi <= lo {
+            continue;
+        }
+        let (t0, frames, _) = detect::gather(&s, &preview, lo, hi).ok_or("The search hasn't finished for this match.")?;
+        let fps = ball::fps(&s);
+        let wanted = a.from..a.to;
+        for (i, f) in frames.iter().enumerate() {
+            let t = t0 + offset + i as f64 / fps;
+            if wanted.contains(&t) {
+                out.spots.push((t, f.iter().filter(|c| c.score > 0.0).map(|c| [c.x, c.y, c.score, c.size]).collect()));
+            }
+        }
+        let local: Vec<_> = cams.iter().map(|(t, c)| (t - offset - t0, c.clone())).collect();
+        for mut f in detect::seen(&frames, fps, &local) {
+            f.points.iter_mut().for_each(|p| p[0] += t0 + offset);
+            // Each flight belongs to the part it starts in.
+            if f.points.first().is_some_and(|p| wanted.contains(&p[0])) {
+                out.flights.push(f);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The parts of each file that a match covers: file, its preview, times in the file, and its offset in the day.
 fn parts(a: &DetectArg) -> Result<Vec<(Source, PathBuf, f64, f64, f64)>, String> {
     let m = a.project.find_match(&a.match_id)?;
@@ -218,6 +266,7 @@ impl Service {
                 }))
             }
             "detected" => reply(detected(&parse(args)?)?),
+            "sight" => reply(sight(&parse(args)?)?),
             "report" => {
                 let a: ReportArg = parse(args)?;
                 let covered: Vec<_> = parts(&a.detect)?.into_iter().map(|(s, p, from, to, _)| (s, p, from, to)).collect();

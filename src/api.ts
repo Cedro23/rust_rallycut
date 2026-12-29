@@ -1,6 +1,6 @@
 // Talks to the Rust side: directly in the app, over HTTP in a browser during development.
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
-import type { Detected, Job, Project, Source } from "./types";
+import type { Detected, Job, Project, SightData, Source } from "./types";
 
 const desktop = isTauri();
 
@@ -26,6 +26,8 @@ export const api = {
   detect: (projectPath: string, project: Project, matchId: string) => call<number>("detect", { projectPath, project, matchId }),
   detected: (projectPath: string, project: Project, matchId: string, threshold: number) =>
     call<Detected>("detected", { projectPath, project, matchId, threshold }),
+  sight: (projectPath: string, project: Project, matchId: string, from: number, to: number) =>
+    call<SightData>("sight", { projectPath, project, matchId, from, to }),
   report: (projectPath: string, project: Project, matchId: string, text: string, out: string) =>
     call<null>("report", { projectPath, project, matchId, text, out }),
   jobs: () => call<Job[]>("jobs"),

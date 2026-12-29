@@ -7,6 +7,7 @@ import { ExportDialog } from "./ExportDialog";
 import { Player, type PlayerHandle } from "./Player";
 import { Dialog } from "./Dialog";
 import { Icon, IconButton, type IconName } from "./Icons";
+import { Sight } from "./Sight";
 import { MatchRange, MatchSettings } from "./MatchSettings";
 import { RallyList, RallyTools } from "./RallyPanel";
 import { checkForUpdate } from "./Updater";
@@ -19,7 +20,7 @@ const KEYS: [string, string][] = [
   ["Space", "Play or pause"], ["S", "Serve contact"], ["D", "Ball dead"], ["← →", "One frame"], ["Shift ← →", "One second"],
   ["J  L", "5 seconds back, forward"], ["↑ ↓", "Previous, next rally"], ["I  O", "Move the serve, the end, to the playhead"],
   ["X", "Split at the playhead"], ["M", "Merge with the next rally"], ["Delete", "Delete the rally"], ["N", "New set starts here"],
-  ["T", "Serving side"], ["F", "Flag for checking"], ["R", "Replay, no point"], ["C", "Play only the rallies"], ["+  -", "Speed"], ["V", "Mute or unmute"], ["Ctrl Z / Y", "Undo, redo"],
+  ["T", "Serving side"], ["F", "Flag for checking"], ["R", "Replay, no point"], ["C", "Play only the rallies"], ["+  -", "Speed"], ["V", "Mute or unmute"], ["B", "Show what RallyCut sees"], ["Ctrl Z / Y", "Undo, redo"],
 ];
 const SOUND = "rallycut.sound";
 const readSound = (): { volume: number; muted: boolean } => {
@@ -43,6 +44,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
   const [sound, setSound] = useState(readSound);
   const [cutOnly, setCutOnly] = useState(false);
   const [pending, setPending] = useState<number | null>(null);
+  const [sight, setSight] = useState(false);
   const [court, setCourt] = useState<Corners | null>(null);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -257,6 +259,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
     r: () => setMatch(edit.toggleNoPoint(need(), needRally())),
     c: () => setCutOnly((c) => !c),
     v: mute,
+    b: () => { need(); setSight((v) => !v); },
     j: () => seek(time - 5),
     l: () => seek(time + 5),
     "+": () => setRate((r) => RATES[Math.min(RATES.length - 1, RATES.indexOf(r) + 1)]),
@@ -360,7 +363,10 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
         <div className="viewer">
         <Player ref={player} project={project} previews={previews} rate={rate} volume={sound.muted ? 0 : sound.volume} onTime={onTime} onPlaying={setPlaying}>
           {court && <CourtEditor corners={court} onChange={setCourt} />}
-          {!court && !playing && activeCourt && (
+          {!court && sight && match && hereReady && (
+            <Sight key={match.id} path={path} project={project} match={match} time={time} ratio={project.sources[0].width / project.sources[0].height} onClose={() => setSight(false)} />
+          )}
+          {!court && !playing && activeCourt && !(sight && hereReady) && (
             <svg className="court" viewBox="0 0 1 1" preserveAspectRatio="none"><CourtLines corners={activeCourt.corners} /></svg>
           )}
           {!hereReady && (
@@ -399,6 +405,7 @@ export function Editor({ path, initial, saveRef, onClose }: { path: string; init
             {RATES.map((r) => <option key={r} value={r}>{r}×</option>)}
           </select>
           <button className="with-icon toggle" aria-pressed={cutOnly} disabled={!match} onClick={run("c")}><Icon name="cut" size={18} />Only rallies</button>
+          <IconButton icon="eye" name="What RallyCut sees" shortcut="B" tip="above" aria-pressed={sight} disabled={!match} onClick={run("b")} />
           <span className="grow" />
           <span className="marks">
             <button disabled={!match} onClick={run("s")}>Serve <kbd>S</kbd></button>

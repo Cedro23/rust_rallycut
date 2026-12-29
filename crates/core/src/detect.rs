@@ -139,6 +139,14 @@ impl Camera {
         l.solve().map(|[x, z]| (x, z))
     }
 
+    /// The net in the picture: top left, top right, bottom right, bottom left.
+    pub fn net(&self) -> [[f64; 2]; 4] {
+        [[0.0, 2.4], [9.0, 2.4], [9.0, 1.4], [0.0, 1.4]].map(|[x, z]| {
+            let (p, _) = self.project([x, NET, z]);
+            [p[0] / W, p[1] / self.height]
+        })
+    }
+
     /// Where a ball appears, and how wide, as fractions of the picture.
     pub fn see(&self, p: V3) -> Option<(f64, f64, f64)> {
         let (uv, z) = self.project(p);
@@ -801,6 +809,46 @@ pub fn find(frames: &[Frame], fps: f64, cameras: &[(f64, Camera)], threshold: f6
     let Some((_, first)) = cameras.first() else { return vec![] };
     let camera = |t: f64| cameras.iter().rev().find(|(from, _)| *from <= t).map_or(first, |(_, c)| c);
     rallies(&flights(frames, fps, first.height, &|f| camera(f as f64 / fps)), &camera, threshold)
+}
+
+/// One followed ball flight, for showing on the video. Positions are fractions of the picture.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Seen {
+    /// Time, x, y, width of the ball, height above the floor in metres, speed in km/h.
+    pub points: Vec<[f64; 6]>,
+    /// On or around this court, so that it counts as play.
+    pub ours: bool,
+    /// 0 to 1: how much it looks like a serve.
+    pub serve: f64,
+    /// A ball thrown up for a serve.
+    pub toss: bool,
+}
+
+/// What the search follows in these frames, before it decides on rallies.
+pub fn seen(frames: &[Frame], fps: f64, cameras: &[(f64, Camera)]) -> Vec<Seen> {
+    let Some((_, first)) = cameras.first() else { return vec![] };
+    let camera = |t: f64| cameras.iter().rev().find(|(from, _)| *from <= t).map_or(first, |(_, c)| c);
+    let all = flights(frames, fps, first.height, &|f| camera(f as f64 / fps));
+    all.iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let cam = camera(f.t0);
+            let from = all.partition_point(|g| g.t0 < f.t0 - 4.0);
+            let ours = near_court(f.a) && near_court(f.b);
+            Seen {
+                points: f.dots.iter().map(|d| {
+                    let t = d.frame as f64 / fps;
+                    let dt = t - f.t0;
+                    let v = [f.v[0], f.v[1], f.v[2] - G * dt];
+                    [t, d.x / W, d.y / cam.height, d.size / W, f.at(dt)[2].max(0.0), dot(&v, &v).sqrt() * 3.6]
+                }).collect(),
+                ours,
+                serve: if ours { serve(&all[from..=i], f, cam).score.min(1.0) } else { 0.0 },
+                toss: ours && service_toss(&all[from..=i], f, cam.focal),
+            }
+        })
+        .collect()
 }
 
 impl Found {

@@ -77,3 +77,16 @@ export interface Detected {
   stats: Stats | null;
   cameraMoved: number[];
 }
+/** What the search sees in a short part of a match. Positions are fractions of the picture. */
+export interface SightData {
+  /** Time, then x, y, certainty and width of everything that looked like a ball. */
+  spots: [number, [number, number, number, number][]][];
+  flights: {
+    /** Time, x, y, width, height in metres, speed in km/h. */
+    points: [number, number, number, number, number, number][];
+    ours: boolean;
+    serve: number;
+    toss: boolean;
+  }[];
+  nets: [number, [number, number][]][];
+}
