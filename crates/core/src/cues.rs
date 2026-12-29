@@ -64,6 +64,12 @@ impl Cues {
     pub fn whistled(&self, serve: f64) -> bool {
         self.whistles.iter().any(|w| WHISTLE_BEFORE.contains(&(serve - w.from)))
     }
+    /// A long wait without a whistle, but with sure serves shortly before and after:
+    /// the whistle was missed. In a break nobody serves for longer than that.
+    pub fn amid_play(&self, r: &Ready) -> bool {
+        let served = |lo: f64, hi: f64| self.ready.iter().any(|q| self.sure(q) && (lo..hi).contains(&(q.to - r.to)));
+        r.firm && r.to - r.from >= 4.0 && served(-45.0, -8.0) && served(8.0, 45.0)
+    }
     /// Six players on the near half and nobody behind the line: the other team serves.
     pub fn near_receives(&self, serve: f64) -> bool {
         let before: Vec<_> = self.near.iter().filter(|n| (-2.6..0.1).contains(&(n[0] - serve))).collect();
@@ -255,5 +261,15 @@ mod tests {
         // Somebody serves from behind the line, or outside the picture.
         assert!(!at(1.0, 6.0).near_receives(8.0) && !at(0.0, 5.0).near_receives(8.0));
         assert!(!Cues::default().near_receives(8.0));
+    }
+
+    #[test]
+    fn a_missed_whistle_only_counts_amid_play() {
+        let wait = |to: f64| Ready { from: to - 5.0, to, firm: true };
+        let whistles = [100.0, 130.0].map(|t| Whistle { from: t - 3.0, to: t - 2.2, pitch: 2900.0, level: -18.0 }).to_vec();
+        let c = Cues { ready: vec![wait(100.0), wait(115.0), wait(130.0), wait(150.0)], whistles, ..Default::default() };
+        assert!(c.amid_play(&c.ready[1]));
+        // Nothing sure comes after this one.
+        assert!(!c.amid_play(&c.ready[3]));
     }
 }

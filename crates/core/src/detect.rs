@@ -20,6 +20,7 @@ const NET: f64 = 9.0;
 const W: f64 = 1280.0;
 /// Shortest pause between two rallies, in seconds.
 const REST: f64 = 8.5;
+const REST_SURE: f64 = 6.0;
 /// Longest time the ball can be out of sight within a rally.
 const GAP: f64 = 1.7;
 const GAP_ABOVE: f64 = 3.2;
@@ -691,6 +692,8 @@ pub struct Found {
     pub side: Side,
     /// Neither waiting players nor a whistle came before it.
     pub alone: bool,
+    /// The teams were clearly waiting for it.
+    pub sure: bool,
 }
 
 /// Picks the rallies out of the flights.
@@ -716,12 +719,12 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
     }
     // The ball is often lost behind the net at a far serve. When everyone was
     // waiting, the first flight that follows is taken as a serve anyway.
-    for r in cues.ready.iter().filter(|r| cues.sure(r)) {
+    for r in cues.ready.iter().filter(|r| cues.sure(r) || cues.amid_play(r)) {
         let near = |f: &Flight| (-1.0..2.5).contains(&(f.t0 - r.to));
         if play.iter().zip(&serves).any(|(f, s)| near(f) && s.score >= 0.25) {
             continue;
         }
-        let after = |f: &Flight| (-1.0..4.0).contains(&(f.t0 - r.to));
+        let after = |f: &Flight| (-2.2..4.0).contains(&(f.t0 - r.to));
         if let Some(i) = play.iter().position(|f| after(f) && f.score > 0.45 && !service_toss(around(f, 4.0), f, camera(f.t0).focal)) {
             // They start moving about when the ball is hit.
             serves[i] = Serve { score: 0.3, toss: 0.0, back: (play[i].t0 - (r.to - 0.3)).max(0.0), far: play[i].a[1] > NET };
@@ -800,6 +803,7 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
             score,
             side: if s.far || cues.near_receives(f.t0 - s.back) { Side::Far } else { Side::Near },
             alone: ready.is_none() && !whistled,
+            sure: ready.is_some_and(|r| cues.sure(r)),
         });
     }
     // The best set of rallies with a real pause between them.
@@ -807,7 +811,9 @@ fn rallies<'a>(all: &[Flight], camera: &dyn Fn(f64) -> &'a Camera, threshold: f6
     let mut best = vec![0.0; found.len() + 1];
     let mut take = vec![None; found.len() + 1];
     for (i, c) in found.iter().enumerate() {
-        let before = found[..i].partition_point(|p| p.dead + REST <= c.serve);
+        // The end of the rally before may come out late, so a sure serve can be closer to it.
+        let rest = if c.sure { REST_SURE } else { REST };
+        let before = found[..i].partition_point(|p| p.dead + rest <= c.serve);
         let value = best[before] + c.score - threshold;
         best[i + 1] = best[i];
         if value > best[i] {
@@ -1025,7 +1031,7 @@ mod tests {
 
     #[test]
     fn only_doubtful_rallies_alone_between_long_pauses_are_dropped() {
-        let f = |serve: f64, score: f64| Found { serve, dead: serve + 5.0, score, side: Side::Far, alone: false };
+        let f = |serve: f64, score: f64| Found { serve, dead: serve + 5.0, score, side: Side::Far, alone: false, sure: false };
         let kept: Vec<f64> = drop_lonely(
             // An ace before a break, practice in the break, one long rally alone, then the next set.
             vec![f(0.0, 3.0), f(20.0, 1.1), f(80.0, 1.3), f(95.0, 1.2), f(150.0, 3.0), f(220.0, 1.1), f(240.0, 3.0)],
