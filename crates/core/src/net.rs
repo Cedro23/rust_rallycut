@@ -96,7 +96,9 @@ fn list_cards() -> Vec<Card> {
             let Ok(d) = adapter.GetDesc1() else { continue };
             // Windows can list one card twice.
             let luid = (d.AdapterLuid.HighPart, d.AdapterLuid.LowPart);
-            if d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 || seen.contains(&luid) {
+            // Microsoft's own pretend card doesn't always say that it is one.
+            let pretend = d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 || (d.VendorId, d.DeviceId) == (0x1414, 0x8c);
+            if pretend || seen.contains(&luid) {
                 continue;
             }
             seen.push(luid);
