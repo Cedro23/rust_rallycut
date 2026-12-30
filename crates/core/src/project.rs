@@ -71,8 +71,21 @@ pub struct Match {
     /// When the teams changed ends in the deciding set, if it was set by hand. 0 if they didn't.
     #[serde(default)]
     pub ends_change_at: Option<f64>,
+    /// The last video made of this match.
+    #[serde(default)]
+    pub exported: Option<Exported>,
     pub rallies: Vec<Rally>,
     pub courts: Vec<Court>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exported {
+    pub path: String,
+    /// When, as an ISO date.
+    pub at: String,
+    /// What the match looked like then, to notice later changes.
+    pub key: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

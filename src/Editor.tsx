@@ -15,6 +15,8 @@ import { Teach } from "./Teach";
 import { MatchRange, MatchSettings } from "./MatchSettings";
 import { RallyList, RallyTools, type Show } from "./RallyPanel";
 import { checkForUpdate } from "./Updater";
+import { MatchRow } from "./MatchRow";
+import { exportKey, nextMatch, state } from "./state";
 import { Timeline } from "./Timeline";
 import type { Corners, Job, Match, Project, Side } from "./types";
 import { version } from "../package.json";
@@ -35,6 +37,12 @@ const readSound = (): { volume: number; muted: boolean } => {
     return { volume: 1, muted: false };
   }
 };
+const BY_HAND = "rallycut.by-hand";
+const readByHand = () => {
+  try { return localStorage.getItem(BY_HAND) === "yes"; } catch { return false; }
+};
+/** What each match looked like when its export began. Kept while the app runs, also between projects. */
+const exportsBegun = new Map<number, string>();
 const base = (p: string) => p.split(/[\\/]/).pop();
 
 export function Editor({ path, initial, first, saveRef, onClose }: { path: string; initial: Project; /** The match to begin with. */ first?: string; saveRef: RefObject<() => Promise<void>>; onClose: () => void }) {
@@ -61,9 +69,12 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
   const [panel, setPanel] = useState<"rallies" | "settings">("rallies");
   const [showing, setShowing] = useState<Show>("all");
   const [teaching, setTeaching] = useState(false);
+  const [byHand, setByHand] = useState(readByHand);
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<"videos" | "shortcuts" | null>(null);
   const player = useRef<PlayerHandle>(null);
+  const activeTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => { activeTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [matchId]);
 
   const match = project.matches.find((m) => m.id === matchId) ?? null;
   const rally = match?.rallies.find((r) => r.id === rallyId) ?? null;
@@ -153,6 +164,16 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
     const id = setInterval(refresh, 700);
     return () => clearInterval(id);
   }, [refresh, path, initial.sources]);
+
+  // A finished export is noted on its match. It isn't an edit, so undo leaves it alone.
+  useEffect(() => {
+    const done = jobs.filter((j) => j.kind === "export" && j.status === "done" && j.output && exportsBegun.has(j.id) && latest.current.matches.some((m) => m.id === j.target));
+    if (!done.length) return;
+    const notes = new Map(done.map((j) => [j.target, { path: j.output!, at: new Date().toISOString(), key: exportsBegun.get(j.id)! }]));
+    done.forEach((j) => exportsBegun.delete(j.id));
+    const note = (p: Project): Project => ({ ...p, matches: p.matches.map((m) => (notes.has(m.id) ? { ...m, exported: notes.get(m.id) } : m)) });
+    setHistory((h) => ({ past: h.past.map(note), now: note(h.now), future: h.future.map(note) }));
+  }, [jobs]);
 
   const addVideos = async () => {
     const paths = await pick.videos();
@@ -350,6 +371,22 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
     window.addEventListener("pointerdown", close);
     return () => window.removeEventListener("pointerdown", close);
   }, [menu]);
+  const progress = match && state(match, project);
+  const check = () => {
+    if (!match || !progress) return;
+    const flagged = match.rallies.filter((r) => r.flagged);
+    setPanel("rallies");
+    setShowing(flagged.length ? "flagged" : "all");
+    // The next one from here, so pressing it again goes on.
+    const id = (flagged.find((r) => r.serve > (rally?.serve ?? -1)) ?? flagged[0])?.id ?? progress.select;
+    if (id) selectRally(id);
+  };
+  const toggleByHand = () => setByHand((v) => {
+    try { localStorage.setItem(BY_HAND, v ? "no" : "yes"); } catch { /* only a convenience */ }
+    return !v;
+  });
+  const onward = nextMatch(project);
+  const search = jobs.findLast((j) => j.kind === "detect" && j.target === matchId);
   const waiting = project.sources.filter((s) => !previews[s.id]).length;
   const menuItem = (icon: IconName, name: string, detail: string, onClick: () => void, disabled = false) => (
     <button disabled={disabled} onClick={() => { setMenu(false); onClick(); }}><Icon name={icon} /><span>{name}<small>{detail}</small></span></button>
@@ -360,11 +397,11 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
       <header>
         <IconButton icon="back" name="All projects" onClick={async () => { await save(); if (written.current === latest.current) onClose(); }} />
         <strong className="project">{project.name}</strong>
-        <small className={`saved ${saved}`} role="status"><Icon name="save" size={16} />{saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : "Not saved"}</small>
+        <small className={`saved ${saved}`} role="status"><Icon name="save" size={16} /><span className={saved === "failed" ? "" : "wide-only"}>{saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : "Not saved"}</span></small>
         <nav aria-label="Matches">
           <button aria-pressed={!match} onClick={() => selectMatch(null)}>Whole day</button>
           {project.matches.map((m) => (
-            <button key={m.id} aria-pressed={m.id === matchId} onClick={() => selectMatch(m.id)}>{m.name || "Unnamed match"}</button>
+            <button key={m.id} ref={m.id === matchId ? activeTab : null} aria-pressed={m.id === matchId} onClick={() => selectMatch(m.id)}>{m.name || "Unnamed match"}</button>
           ))}
         </nav>
         {match && <IconButton icon="settings" name="Match settings" aria-pressed={panel === "settings"} onClick={() => setPanel((p) => (p === "settings" ? "rallies" : "settings"))} />}
@@ -372,8 +409,13 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
         <span className="grow" />
         <IconButton icon="undo" name="Undo" shortcut="Ctrl Z" onClick={undo} disabled={!history.past.length} />
         <IconButton icon="redo" name="Redo" shortcut="Ctrl Y" onClick={redo} disabled={!history.future.length} />
-        <button className="with-icon strong" disabled={!match} onClick={openFind("simple")}><Icon name="find" />Find rallies</button>
-        <button className="with-icon primary" disabled={!match?.rallies.length} onClick={() => { player.current?.pause(); setExporting(true); }}><Icon name="export" />Export match</button>
+        {match && match.rallies.length > 0 && (
+          <>
+            {progress!.step === "check" && <button className="with-icon primary" onClick={check}><Icon name="flag" />{progress!.text}</button>}
+            <button className="with-icon" title="Find rallies" aria-label="Find rallies" onClick={openFind("simple")}><Icon name="find" /><span className="wide-only">Find rallies</span></button>
+            <button className={`with-icon${progress!.step === "export" ? " primary" : ""}`} onClick={() => { player.current?.pause(); setExporting(true); }}><Icon name={progress!.step === "done" ? "check" : "export"} />{progress!.step === "done" ? "Exported" : "Export match"}</button>
+          </>
+        )}
         <IconButton icon="more" name="More" className="menu-button" aria-expanded={menu} onClick={() => setMenu((m) => !m)} />
         {menu && (
           <div className="menu">
@@ -439,9 +481,14 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
           <IconButton icon="eye" name="What RallyCut sees" shortcut="B" tip="above" aria-pressed={sight} disabled={!match} onClick={run("b")} />
           <span className="grow" />
           <span className="marks">
-            <button disabled={!match} onClick={run("s")}>Serve <kbd>S</kbd></button>
-            <button disabled={pending === null} onClick={run("d")}>Ball dead <kbd>D</kbd></button>
-            <button disabled={!match} onClick={run("n")}>New set <kbd>N</kbd></button>
+            {match && (byHand || pending !== null || !match.rallies.length) && (
+              <>
+                <button onClick={run("s")}>Serve <kbd>S</kbd></button>
+                <button disabled={pending === null} onClick={run("d")}>Ball dead <kbd>D</kbd></button>
+              </>
+            )}
+            {match && match.rallies.length > 0 && <button className="toggle" aria-pressed={byHand} title="Buttons to add a rally the search missed" onClick={(e) => { toggleByHand(); e.currentTarget.blur(); }}>Mark by hand</button>}
+            {match && <button disabled={!match.rallies.length} onClick={run("n")}>New set <kbd>N</kbd></button>}
           </span>
         </div>
 
@@ -462,8 +509,12 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
               </>
             ) : (
               <>
-                <p className="hint">Go to where a match starts or ends, then:</p>
-                <button className="with-icon" onClick={() => attempt(newMatch)}><Icon name="plus" />New match at the playhead</button>
+                <div className="day-matches">
+                  {project.matches.map((m) => <MatchRow key={m.id} project={project} match={m} onOpen={() => selectMatch(m.id)} />)}
+                </div>
+                {onward && <button className="with-icon primary" onClick={() => selectMatch(onward.id)}>Continue with {onward.name || "the match"}</button>}
+                <h3>At the playhead</h3>
+                <button className="with-icon" onClick={() => attempt(newMatch)}><Icon name="plus" />Start a new match</button>
                 {before && <button className="with-icon" onClick={() => attempt(() => commit(edit.moveMatchEdge(project, before.id, "end", time)))}><Icon name="endHere" />End {before.name || "the match"} here</button>}
                 {after && <button className="with-icon" onClick={() => attempt(() => commit(edit.moveMatchEdge(project, after.id, "start", time)))}><Icon name="serveHere" />Start {after.name || "the match"} here</button>}
               </>
@@ -494,7 +545,9 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
             <section>
               <h3>3. Find the rallies</h3>
               <p className="hint">Mark where sets 2 and 3 start afterwards, once the rallies are there.</p>
-              <button className={`with-icon${activeCourt ? " primary" : ""}`} disabled={!activeCourt} onClick={openFind("simple")}><Icon name="find" />Find rallies</button>
+              <button className={`with-icon${activeCourt ? " primary" : ""}`} disabled={!activeCourt} onClick={openFind("simple")}>
+                <Icon name="find" />{search?.status === "running" ? `Searching: ${Math.floor(search.progress * 100)}%` : search?.status === "queued" ? "Waiting to search" : search?.status === "done" ? "See the rallies it found" : "Find rallies"}
+              </button>
             </section>
             <p className="hint">To mark them yourself, press <kbd>S</kbd> when the server hits the ball and <kbd>D</kbd> when the ball is dead.</p>
           </div>
@@ -545,7 +598,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
           details={detecting === "details"} onMarkCourt={markCourt}
           onStarted={refresh} onUse={(r) => { setMatch(edit.useDetected(match, r)); setRallyId(null); }} onAdd={(r) => setMatch(edit.addDetected(match, r))} onGo={seek} onClose={() => setDetecting(false)} />
       )}
-      {exporting && match && <ExportDialog project={project} match={match} onMargins={(margins) => commit({ ...project, margins })} onMatch={setMatch} onScoreboard={(scoreboard) => commit({ ...project, scoreboard })} onClose={() => setExporting(false)} />}
+      {exporting && match && <ExportDialog path={path} project={project} match={match} onStarted={(job) => { exportsBegun.set(job, exportKey(match, project)); void refresh(); }} onMargins={(margins) => commit({ ...project, margins })} onMatch={setMatch} onScoreboard={(scoreboard) => commit({ ...project, scoreboard })} onClose={() => setExporting(false)} />}
     </div>
   );
 }

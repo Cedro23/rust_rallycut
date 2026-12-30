@@ -1,21 +1,47 @@
-// What a match still needs before its video can be made.
+// How far a match is on its way to a finished video.
 import { byTeam, nearTeams } from "./board";
 import { scores } from "./score";
-import type { Match } from "./types";
+import type { Match, Project } from "./types";
 
+export type Step = "court" | "rallies" | "check" | "export" | "done";
 export interface State {
-  ready: boolean;
-  /** The next step, in a few words. */
+  /** What comes next. */
+  step: Step;
+  /** The same in a few words. */
   text: string;
+  /** Where to look, when something has to be checked. */
+  select?: string;
 }
-export function state(m: Match): State {
-  if (!m.rallies.length) return { ready: false, text: m.courts.length ? "Find its rallies" : "Mark the court" };
-  const flagged = m.rallies.filter((r) => r.flagged).length;
-  if (flagged) return { ready: false, text: `${flagged} ${flagged === 1 ? "rally" : "rallies"} to check` };
-  const odd = scores(m).findIndex((s) => !s?.final);
-  if (odd >= 0) return { ready: false, text: `Check the score of set ${odd + 1}` };
-  return { ready: true, text: "Ready to export" };
+/** Everything that changes the video. Rounded, because saving can change the last digit of a time. */
+export function exportKey(m: Match, p: Project): string {
+  const t = (v: number | null | undefined) => (v == null ? null : Math.round(v * 100));
+  const text = JSON.stringify([
+    p.margins.before, p.margins.after, !!p.scoreboard?.off, p.scoreboard?.corner ?? "", m.teamA, m.teamB,
+    m.setStarts.map(t), m.swappedSets ?? [], t(m.tieBreakAt), t(m.endsChangeAt),
+    m.rallies.map((r) => [t(r.serve), t(r.dead), r.serving, !!r.noPoint, r.how ?? null, r.scoreBefore ?? null]),
+  ]);
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${text.length}-${h.toString(36)}`;
 }
+
+export function state(m: Match, p: Project): State {
+  // Exported as it is, so whatever looks odd was fine.
+  if (m.exported && m.exported.key === exportKey(m, p)) return { step: "done", text: "Exported" };
+  if (!m.rallies.length) return m.courts.length ? { step: "rallies", text: "Find its rallies" } : { step: "court", text: "Mark the court" };
+  const flagged = m.rallies.filter((r) => r.flagged);
+  if (flagged.length) return { step: "check", text: `Check ${flagged.length} ${flagged.length === 1 ? "rally" : "rallies"}`, select: flagged[0].id };
+  const list = scores(m);
+  const odd = list.findIndex((s) => !s?.final);
+  if (odd >= 0) return { step: "check", text: `Check the score of set ${odd + 1}`, select: list[odd]?.problem?.select };
+  return { step: "export", text: m.exported ? "Changed since the export" : "Ready to export" };
+}
+/** The match to go on with: first what needs work, then what can be exported. */
+export const nextMatch = (p: Project): Match | undefined => {
+  const steps = p.matches.map((m) => state(m, p).step);
+  const work = steps.findIndex((s) => s !== "export" && s !== "done");
+  return p.matches[work >= 0 ? work : steps.indexOf("export")];
+};
 
 /** Points of each set, team A first. Null while they aren't certain. */
 export function results(m: Match): ([number, number] | null)[] {

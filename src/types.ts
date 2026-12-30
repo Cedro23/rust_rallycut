@@ -48,6 +48,8 @@ export interface Match {
   tieBreakAt?: number | null;
   /** When the teams changed ends in the deciding set, if it was set by hand. 0 if they didn't. */
   endsChangeAt?: number | null;
+  /** The last video made of this match. `key` tells whether it changed since. */
+  exported?: { path: string; at: string; key: string } | null;
   rallies: Rally[];
   courts: Court[];
 }

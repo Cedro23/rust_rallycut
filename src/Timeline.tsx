@@ -1,5 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { clock, moveEdge, rallyAt, setOf } from "./edit";
+import { names } from "./board";
+import { Pattern } from "./MatchRow";
+import { results } from "./state";
 import type { Match, Project } from "./types";
 
 type Drag =
@@ -28,12 +31,27 @@ export function Timeline({ project, match, range, time, selected, pending, onSee
   const [drag, setDrag] = useState<Drag>(null);
   const [draft, setDraft] = useState<Match | null>(null);
   const m = draft ?? match;
+  // "set" follows the set being played. Scrolling on the timeline sets it free.
+  const [zoom, setZoom] = useState<"set" | "all" | "free">("set");
+  const bounds = match ? [match.start, ...match.setStarts, match.end] : [];
+  const set = match ? Math.min(bounds.length - 2, setOf(match, time) - 1) : 0;
+  const many = bounds.length > 2;
 
   const clampView = (start: number, span: number) => {
     const s = Math.min(Math.max(span, Math.min(4, hi - lo)), hi - lo);
     return { start: Math.min(Math.max(start, lo), hi - s), span: s };
   };
-  useEffect(() => setView({ start: lo, span: hi - lo }), [lo, hi]);
+  /** A set from just before its first serve to just after its last rally. */
+  const showSet = (i: number) => {
+    const inside = match!.rallies.filter((r) => r.serve >= bounds[i] && r.serve < bounds[i + 1]);
+    const from = Math.max(bounds[i], (inside[0]?.serve ?? bounds[i]) - 10);
+    setView(clampView(from, Math.min(bounds[i + 1], (inside.at(-1)?.dead ?? bounds[i + 1]) + 10) - from));
+  };
+  useEffect(() => {
+    if (zoom === "set" && many) showSet(set);
+    else if (zoom !== "free") setView({ start: lo, span: hi - lo });
+  }, [lo, hi, zoom, set, match?.setStarts.length]);
+  useEffect(() => setZoom("set"), [match?.id]);
   useLayoutEffect(() => {
     const o = new ResizeObserver(() => setWidth(box.current!.clientWidth));
     o.observe(box.current!);
@@ -41,13 +59,14 @@ export function Timeline({ project, match, range, time, selected, pending, onSee
   }, []);
   // Keep the playhead visible, except while the user is dragging.
   useEffect(() => {
-    if (!drag && (time < view.start || time > view.start + view.span)) setView((v) => clampView(time - v.span * 0.1, v.span));
+    if (!drag) setView((v) => (time < v.start || time > v.start + v.span ? clampView(time - v.span * 0.1, v.span) : v));
   }, [time]);
   // React listens to the wheel passively, which would not stop the page from scrolling.
   useEffect(() => {
     const el = box.current!;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      setZoom("free");
       setView((v) => {
         if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
           return clampView(v.start + ((e.deltaX || e.deltaY) / 600) * v.span, v.span);
@@ -74,8 +93,47 @@ export function Timeline({ project, match, range, time, selected, pending, onSee
   let offset = 0;
   const files = project.sources.slice(0, -1).map((s) => (offset += s.duration));
 
+  const points = useMemo(() => (match ? results(match) : []), [match]);
+  // On the whole day, all its rallies, with a line where each match begins.
+  const shape = useMemo(() => match ?? { start: lo, end: hi, rallies: project.matches.flatMap((k) => k.rallies), setStarts: project.matches.slice(1).map((k) => k.start) }, [match, project.matches, lo, hi]);
+  const [a, b] = match ? names(match) : ["", ""];
+  const named = !!(match?.teamA || match?.teamB);
+  const part = (t: number) => `${((t - lo) / (hi - lo)) * 100}%`;
+  const zoomed = view.span < hi - lo - 0.01;
+  /** Moves the part being shown by dragging over the whole match. */
+  const pan = (e: PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const t = lo + ((e.clientX - box.left) / box.width) * (hi - lo);
+    setZoom("free");
+    setView((v) => clampView(t - v.span / 2, v.span));
+  };
+
   return (
     <div className="timeline">
+      <div className="overview">
+        <button className="whole" aria-pressed={!zoomed} title="Show the whole length on the timeline" onClick={() => setZoom("all")}>All</button>
+        <div className="parts">
+          {many && (
+            <div className="set-tabs" role="group" aria-label="Sets">
+              {bounds.slice(0, -1).map((t, i) => (
+                <button key={i} aria-pressed={zoom === "set" && i === set} style={{ left: part(t), width: `calc(${part(lo + bounds[i + 1] - t)} - 2px)` }}
+                  title={`Show set ${i + 1} on the timeline`}
+                  onClick={() => { setZoom("set"); if (i === set) showSet(i); else onSeek(Math.max(t, (match!.rallies.find((r) => r.serve >= t)?.serve ?? t) - project.margins.before)); }}>
+                  <strong>Set {i + 1}</strong>
+                  {points[i] && <span>{named && <i>{a}</i>} <b className={points[i]![0] > points[i]![1] ? "won" : ""}>{points[i]![0]}</b>–<b className={points[i]![1] > points[i]![0] ? "won" : ""}>{points[i]![1]}</b> {named && <i>{b}</i>}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="mini" title={zoomed ? "Drag to move along the match" : undefined}
+            onPointerDown={(e) => { if (e.button || !zoomed) return; e.currentTarget.setPointerCapture(e.pointerId); pan(e); }}
+            onPointerMove={(e) => { if (e.buttons & 1 && zoomed) pan(e); }}>
+            <Pattern match={shape} />
+            {zoomed && <div className="window" style={{ left: part(view.start), width: part(lo + view.span) }} />}
+            <div className="here" style={{ left: part(time) }} />
+          </div>
+        </div>
+      </div>
       <div
         ref={box}
         className="track"
@@ -89,7 +147,10 @@ export function Timeline({ project, match, range, time, selected, pending, onSee
             setDrag({ kind: "edge", id: grabbed.id, edge, grab: at(e.clientX) - grabbed[edge] });
             onSelect(grabbed.id);
           } else {
-            const under = match && rallyAt(match, at(e.clientX));
+            // Short rallies are only a few pixels wide, so close is good enough.
+            const t = at(e.clientX);
+            const slack = (6 / width) * view.span;
+            const under = match && (rallyAt(match, t) ?? match.rallies.find((r) => t > r.serve - slack && t < r.dead + slack));
             if (d.id || under) onSelect(d.id ?? under!.id);
             if (d.match) onSelectMatch(d.match);
             setDrag({ kind: "seek" });
@@ -136,17 +197,6 @@ export function Timeline({ project, match, range, time, selected, pending, onSee
         {pending !== null && <div className="rally pending" style={{ left: x(pending), width: Math.max(2, x(time) - x(pending)) }} />}
         <div className="playhead" style={{ left: x(time) }} />
       </div>
-      <input
-        type="range"
-        className="scroll"
-        aria-label="Scroll the timeline"
-        min={lo}
-        max={Math.max(lo + 0.01, hi - view.span)}
-        step="any"
-        value={view.start}
-        disabled={view.span >= hi - lo - 0.01}
-        onChange={(e) => setView((v) => clampView(+e.target.value, v.span))}
-      />
     </div>
   );
 }

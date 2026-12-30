@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, message, pick } from "./api";
+import { api, message, pick, showInFolder } from "./api";
 import { board, corner, names, render } from "./board";
-import { BoardCard } from "./BoardView";
-import { clock } from "./edit";
+import { BoardOverlay } from "./BoardView";
+import { clock, locate } from "./edit";
 import { show } from "./score";
 import type { Margins, Match, Project, Scoreboard } from "./types";
 
@@ -18,12 +18,15 @@ export const MarginFields = ({ margins, onChange }: { margins: Margins; onChange
     </label>
   ));
 
-export function ExportDialog({ project, match, onMargins, onMatch, onScoreboard, onClose }: {
+export function ExportDialog({ path, project, match, onMargins, onMatch, onScoreboard, onStarted, onClose }: {
+  path: string;
   project: Project;
   match: Match;
   onMargins: (m: Margins) => void;
   onMatch: (m: Match) => void;
   onScoreboard: (s: Scoreboard) => void;
+  /** The number of the export, to notice when it is done. */
+  onStarted: (job: number) => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -31,12 +34,15 @@ export function ExportDialog({ project, match, onMargins, onMatch, onScoreboard,
   const [info, setInfo] = useState<{ text: string; warning: string | null; duration: number } | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [still, setStill] = useState("");
+  const confirm = useRef<HTMLButtonElement>(null);
   const flagged = match.rallies.filter((r) => r.flagged).length;
   const on = !project.scoreboard?.off;
   const at = corner(project.scoreboard);
   const all = useMemo(() => board(match, project.margins), [match, project.margins]);
-  // A finished set shows most: names, sets, points and a note.
-  const sample = all.cards.findLast((c) => c.points && c.note) ?? all.cards.find((c) => c.points);
+  // The end of a set shows most: names, sets, points and a note.
+  const visible = all.cards.filter((c) => c.points && c.to - c.from > 0.2);
+  const sample = visible.findLast((c) => c.note.startsWith("Set")) ?? visible.find((c) => c.note) ?? visible[0];
   const [a, b] = names(match);
   const sets = match.setStarts.length + 1;
   const without = match.rallies.filter((r) => r.noPoint).length;
@@ -45,7 +51,16 @@ export function ExportDialog({ project, match, onMargins, onMatch, onScoreboard,
 
   useEffect(() => {
     ref.current!.showModal();
+    confirm.current!.focus();
   }, []);
+  // A picture with the score in it: the end of a set if there is one, as the video will show it.
+  const moment = sample ? sample.from + 0.1 : ((match.rallies[0].serve + match.rallies[0].dead) / 2);
+  useEffect(() => {
+    const at = locate(project, moment);
+    let current = true;
+    if (at.index >= 0) api.still(path, project.sources[at.index], at.local).then((u) => current && setStill(u), () => current && setStill(""));
+    return () => { current = false; };
+  }, [moment]);
   useEffect(() => {
     setCopied(false);
     api.chapters(project, match.id, keepRate).then((c) => { setInfo(c); setError(""); }, (e) => { setInfo(null); setError(message(e)); });
@@ -60,15 +75,32 @@ export function ExportDialog({ project, match, onMargins, onMatch, onScoreboard,
       // The same size as the video that comes out.
       const first = project.sources[0];
       const video = { width: Math.floor(first.width / 2) * 2, height: Math.floor(first.height / 2) * 2 };
-      await api.export(project, match.id, out, keepRate, on ? render(match, project.margins, at, video) : undefined);
+      onStarted(await api.export(project, match.id, out, keepRate, on ? render(match, project.margins, at, video) : undefined));
       onClose();
     } catch (e) {
       setError(message(e));
     }
   };
   return (
-    <dialog ref={ref} onClose={onClose}>
+    <dialog ref={ref} className="export" onClose={onClose}>
       <h2>Export {match.name}</h2>
+      <div className="export-body">
+      <div className="export-left">
+        <div className="export-picture" style={{ aspectRatio: `${source.width} / ${source.height}` }}>
+          {!still && <p className="hint">There's no preview of this moment yet.</p>}
+          {still && <img src={still} alt="A moment of the match, as it will look in the video" />}
+          {on && sample && <BoardOverlay project={project} match={match} time={moment} />}
+        </div>
+        {on && (
+          <div className="row between">
+            <p className="hint">{a} serves the first rally.</p>
+            <button className="link" onClick={() => onMatch({ ...match, teamA: match.teamB, teamB: match.teamA })}>Swap the names</button>
+          </div>
+        )}
+        <p>{all.results.length ? `${a}–${b}: ${all.results.map((r) => show(r)).join(", ")}` : `${a} against ${b}`}</p>
+        {match.exported && <p className="hint">Exported before, on {new Date(match.exported.at).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. <button className="link" title={match.exported.path} onClick={() => showInFolder(match.exported!.path).catch(() => setError("That video was moved or deleted."))}>Show that video</button></p>}
+      </div>
+      <div className="export-right">
       <MarginFields margins={project.margins} onChange={onMargins} />
       <label>
         Scoreboard
@@ -80,16 +112,6 @@ export function ExportDialog({ project, match, onMargins, onMatch, onScoreboard,
           <option value="off">None</option>
         </select>
       </label>
-      {on && (
-        <div className="board-check">
-          {sample && <BoardCard all={all} card={sample} at={at} height={1080 * 0.62} />}
-          <div>
-            <p>{all.results.length ? `${a}–${b}: ${all.results.map((r) => show(r)).join(", ")}` : `${a} against ${b}`}</p>
-            <p className="hint">{a} serves the first rally.</p>
-            <button className="link" onClick={() => onMatch({ ...match, teamA: match.teamB, teamB: match.teamA })}>Swap the names</button>
-          </div>
-        </div>
-      )}
       {on && all.unknown.length > 0 && (
         <p className="notice">The score of set {all.unknown.join(" and ")} can't be worked out, so the scoreboard is hidden there{all.unknown[0] < sets ? " and in the sets after it" : ""}. The list shows what's wrong.</p>
       )}
@@ -116,9 +138,11 @@ export function ExportDialog({ project, match, onMargins, onMatch, onScoreboard,
       )}
       {flagged > 0 && <p className="notice">{flagged} {flagged === 1 ? "rally is" : "rallies are"} still flagged for checking.</p>}
       {error && <p className="notice" role="alert">{error}</p>}
+      </div>
+      </div>
       <div className="row end">
         <button onClick={onClose}>Cancel</button>
-        <button className="primary" disabled={!info} onClick={start}>Export video</button>
+        <button ref={confirm} className="primary" disabled={!info} onClick={start}>Export video</button>
       </div>
     </dialog>
   );

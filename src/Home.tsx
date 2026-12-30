@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, message, showInFolder } from "./api";
-import { names } from "./board";
 import { CourtLines } from "./Court";
 import { clock, dayLength, locate } from "./edit";
 import { Icon, IconButton } from "./Icons";
-import { results, state } from "./state";
-import type { Match, Project } from "./types";
+import { count, MatchRow } from "./MatchRow";
+import { nextMatch } from "./state";
+import type { Project } from "./types";
 import { version } from "../package.json";
 
 export const fileName = (p: string) => p.split(/[\\/]/).pop()!.replace(/\.rallycut$/i, "");
@@ -15,42 +15,6 @@ const filmed = (p: Project) => {
   const d = new Date(p.sources[0]?.created ?? "");
   return Number.isNaN(+d) ? null : d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 };
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-/** The whole match at a glance: every rally where it was played, and where the sets begin. */
-function Pattern({ match }: { match: Match }) {
-  const x = (t: number) => ((t - match.start) / (match.end - match.start)) * 1000;
-  return (
-    <svg className="pattern" viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true">
-      {match.rallies.map((r) => <rect key={r.id} className={r.flagged ? "flagged" : ""} x={x(r.serve)} width={Math.max(1.5, x(r.dead) - x(r.serve))} y={1} height={8} />)}
-      {match.setStarts.map((t) => <rect key={t} className="set-start" x={x(t) - 1} width={2} y={0} height={10} />)}
-    </svg>
-  );
-}
-
-function MatchRow({ match, onOpen }: { match: Match; onOpen: () => void }) {
-  const s = state(match);
-  const sets = results(match);
-  const teams = names(match);
-  const won = [0, 1].map((t) => sets.filter((p) => p && p[t] > p[1 - t]).length);
-  return (
-    <button className="match-row" onClick={onOpen}>
-      <span className="match-name"><strong>{match.name || "Unnamed match"}</strong><small>{match.rallies.length ? `${count(match.rallies.length, "rally", "rallies")} in ${clock(match.end - match.start)}` : clock(match.end - match.start)}</small></span>
-      {sets.some(Boolean) ? (
-        <span className="sets">
-          {teams.map((name, t) => (
-            <span key={t} className={won[t] > won[1 - t] ? "won" : ""}>
-              <i>{name}</i>
-              {sets.map((p, i) => <b key={i} className={p && p[t] > p[1 - t] ? "won" : ""}>{p ? p[t] : "?"}</b>)}
-            </span>
-          ))}
-        </span>
-      ) : <span />}
-      {match.rallies.length > 0 ? <Pattern match={match} /> : <span className="pattern none" />}
-      <span className={`state${s.ready ? " ready" : ""}`}><Icon name={s.ready ? "check" : "next"} size={18} />{s.text}</span>
-    </button>
-  );
-}
 
 /** A moment of play, or the marked court while there's no preview to take it from. */
 function Still({ path, project }: { path: string; project: Project }) {
@@ -80,7 +44,7 @@ function Day({ path, latest, onOpen, onRemove, onFind }: { path: string; latest:
     api.open(path).then((p) => current && setProject(p), (e) => current && setError(message(e)));
     return () => { current = false; };
   }, [path]);
-  const next = project?.matches.find((m) => !state(m).ready);
+  const next = project && nextMatch(project);
   const date = project && filmed(project);
   if (error) {
     return (
@@ -109,7 +73,7 @@ function Day({ path, latest, onOpen, onRemove, onFind }: { path: string; latest:
           <IconButton icon="close" name="Remove from this list" onClick={onRemove} />
         </div>
         {project && (project.matches.length
-          ? <div className="matches">{project.matches.map((m) => <MatchRow key={m.id} match={m} onOpen={() => onOpen(path, m.id)} />)}</div>
+          ? <div className="matches">{project.matches.map((m) => <MatchRow key={m.id} project={project} match={m} onOpen={() => onOpen(path, m.id)} />)}</div>
           : <p className="hint">{project.sources.length ? "Its matches aren't marked yet." : "Add the videos of the day to begin."}</p>)}
         {project && latest && (
           <button className="with-icon primary continue" onClick={() => onOpen(path, next?.id)}>
