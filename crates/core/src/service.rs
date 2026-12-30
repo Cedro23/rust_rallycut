@@ -82,6 +82,13 @@ struct ReportArg {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StillArg {
+    project_path: PathBuf,
+    source: Source,
+    time: f64,
+}
+#[derive(Deserialize)]
 struct PictureArg {
     source: String,
     frame: usize,
@@ -299,6 +306,10 @@ impl Service {
             "check" => reply(json!({ "ffmpeg": ffmpeg::available() })),
             "encoder" => reply(ffmpeg::best_encoder().name()),
             "open" => reply(Project::load(&parse::<PathArg>(args)?.path)?),
+            "still" => {
+                let a: StillArg = parse(args)?;
+                reply(preview::still(&preview::path_for(&a.project_path, &a.source), a.time)?)
+            }
             "save" => {
                 let a: SaveArg = parse(args)?;
                 reply(a.project.save(&a.path)?)

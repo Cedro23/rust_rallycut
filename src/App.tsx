@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, message, pick } from "./api";
 import { Editor } from "./Editor";
+import { fileName, Home } from "./Home";
 import { Updater } from "./Updater";
 import type { Project } from "./types";
 
@@ -12,10 +13,9 @@ const readRecent = (): string[] => {
     return [];
   }
 };
-const fileName = (p: string) => p.split(/[\\/]/).pop()!.replace(/\.rallycut$/i, "");
 
 export function App() {
-  const [doc, setDoc] = useState<{ path: string; project: Project } | null>(null);
+  const [doc, setDoc] = useState<{ path: string; project: Project; match?: string } | null>(null);
   const [error, setError] = useState("");
   const [ffmpeg, setFfmpeg] = useState(true);
   // Lets an update wait until the open project is safely on disk.
@@ -26,19 +26,33 @@ export function App() {
     api.check().then((c) => setFfmpeg(c.ffmpeg), (e) => setError(message(e)));
   }, []);
 
-  const show = (path: string, project: Project) => {
-    const list = [path, ...recent.filter((r) => r !== path)].slice(0, 6);
+  const remember = (list: string[]) => {
     setRecent(list);
     try {
       localStorage.setItem(RECENT, JSON.stringify(list));
     } catch { /* only a convenience */ }
-    setError("");
-    setDoc({ path, project });
   };
-  const open = async (path: string | null) => {
+  const show = (path: string, project: Project, match?: string) => {
+    remember([path, ...recent.filter((r) => r !== path)].slice(0, 12));
+    setError("");
+    setDoc({ path, project, match });
+  };
+  const open = async (path: string | null, match?: string) => {
     if (!path) return;
     try {
-      show(path, await api.open(path));
+      show(path, await api.open(path), match);
+    } catch (e) {
+      setError(message(e));
+    }
+  };
+  const find = async (lost: string) => {
+    const path = await pick.openProject();
+    if (!path) return;
+    try {
+      const project = await api.open(path);
+      remember([path, ...recent.filter((r) => r !== path && r !== lost)]);
+      setError("");
+      setDoc({ path, project });
     } catch (e) {
       setError(message(e));
     }
@@ -60,37 +74,15 @@ export function App() {
   if (doc) {
     return (
       <>
-        <Editor key={doc.path} path={doc.path} initial={doc.project} saveRef={save} onClose={() => setDoc(null)} />
+        <Editor key={doc.path} path={doc.path} initial={doc.project} first={doc.match} saveRef={save} onClose={() => setDoc(null)} />
         {updater}
       </>
     );
   }
   return (
-    <main className="start">
-      <h1>RallyCut</h1>
-      <p>One project holds a full day of footage, with all its matches.</p>
-      {!ffmpeg && (
-        <div className="notice">
-          <strong>FFmpeg is missing.</strong> Run <code>winget install Gyan.FFmpeg</code> in a terminal, then restart RallyCut.
-        </div>
-      )}
-      <div className="row">
-        <button className="primary" onClick={create} disabled={!ffmpeg}>New project</button>
-        <button onClick={async () => open(await pick.openProject())} disabled={!ffmpeg}>Open project</button>
-      </div>
-      {error && <div className="notice" role="alert">{error}</div>}
-      {recent.length > 0 && (
-        <section>
-          <h2>Recent</h2>
-          {recent.map((r) => (
-            <button key={r} className="recent" onClick={() => open(r)} disabled={!ffmpeg}>
-              <span>{fileName(r)}</span>
-              <small>{r}</small>
-            </button>
-          ))}
-        </section>
-      )}
+    <>
+      <Home recent={recent} error={error} ffmpeg={ffmpeg} onOpen={open} onNew={create} onPick={async () => open(await pick.openProject())} onFind={find} onRemove={(path) => remember(recent.filter((r) => r !== path))} />
       {updater}
-    </main>
+    </>
   );
 }

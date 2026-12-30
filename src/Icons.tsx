@@ -25,6 +25,8 @@ const PATHS = {
   merge: "M12 4v16M3 12h6M6 9l3 3-3 3M21 12h-6M18 9l-3 3 3 3",
   flag: "M6 21V4h11l-2.5 4L17 12H6",
   trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
+  folder: "M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7a2 2 0 01-2 2h-13a2 2 0 01-2-2z",
+  next: "M5 12h13M13 7l5 5-5 5",
   close: "M6 6l12 12M18 6L6 18",
   court: "M3 19L8 6h8l5 13zM5.5 12.5h13",
   clock: "M12 4a8 8 0 110 16 8 8 0 010-16M12 8v4.5l3 2",

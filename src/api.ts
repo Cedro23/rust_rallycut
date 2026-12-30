@@ -38,6 +38,8 @@ export const api = {
     call<null>("teachStore", { projectPath, project, matchId, moments }),
   teachSave: (projectPath: string, project: Project, matchId: string, moments: Moment[], out: string) =>
     call<null>("teachSave", { projectPath, project, matchId, moments, out }),
+  /** One picture of a video, from its preview. */
+  still: (projectPath: string, source: Source, time: number) => call<string>("still", { projectPath, source, time }),
   jobs: () => call<Job[]>("jobs"),
   cancel: (id: number) => call<null>("cancel", { id }),
 };

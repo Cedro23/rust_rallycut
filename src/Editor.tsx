@@ -37,12 +37,12 @@ const readSound = (): { volume: number; muted: boolean } => {
 };
 const base = (p: string) => p.split(/[\\/]/).pop();
 
-export function Editor({ path, initial, saveRef, onClose }: { path: string; initial: Project; saveRef: RefObject<() => Promise<void>>; onClose: () => void }) {
+export function Editor({ path, initial, first, saveRef, onClose }: { path: string; initial: Project; /** The match to begin with. */ first?: string; saveRef: RefObject<() => Promise<void>>; onClose: () => void }) {
   const [history, setHistory] = useState({ past: [] as Project[], now: initial, future: [] as Project[] });
   const project = history.now;
-  const [matchId, setMatchId] = useState<string | null>(initial.matches[0]?.id ?? null);
+  const [matchId, setMatchId] = useState<string | null>((initial.matches.find((m) => m.id === first) ?? initial.matches[0])?.id ?? null);
   const [rallyId, setRallyId] = useState<string | null>(null);
-  const [time, setTime] = useState(initial.matches[0]?.start ?? 0);
+  const [time, setTime] = useState((initial.matches.find((m) => m.id === first) ?? initial.matches[0])?.start ?? 0);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [sound, setSound] = useState(readSound);

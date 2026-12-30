@@ -30,11 +30,53 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: #14171b; border:
 .notice { background: #3a2a22; border: 1px solid #6b4634; border-radius: 5px; padding: 8px 10px; }
 .warn, .failed { color: var(--warn); }
 
-.start { max-width: 560px; margin: 0 auto; padding: 14vh 24px; display: grid; gap: 16px; }
-.start h1 { font-size: 34px; letter-spacing: -.02em; }
-.start section { display: grid; gap: 6px; margin-top: 12px; }
-.recent { text-align: left; display: grid; }
-.recent small { overflow: hidden; text-overflow: ellipsis; }
+/* Home: every day with its matches, results and what is left to do */
+.home { height: 100%; overflow-y: auto; padding: 0 max(28px, calc((100% - 1180px) / 2)) 56px; scrollbar-gutter: stable; }
+.home-bar { display: flex; align-items: center; gap: 8px; height: 76px; }
+.home-bar h1 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.home-bar small { font-variant-numeric: tabular-nums; }
+.home > .notice { margin-bottom: 20px; }
+.day { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 24px; padding: 24px 0; border-top: 1px solid var(--line); }
+.day.latest { grid-template-columns: 400px minmax(0, 1fr); gap: 32px; padding: 4px 0 36px; border: 0; }
+.cover { align-self: start; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #0d0f12; }
+.cover:hover:not(:disabled) { background: #0d0f12; outline: 2px solid var(--accent); outline-offset: 2px; }
+.cover:disabled { opacity: 1; }
+.still { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; }
+.still img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.day-text { display: grid; align-content: start; gap: 10px; min-width: 0; }
+.day-head { display: flex; align-items: start; }
+.day-head > div { flex: 1; min-width: 0; }
+.day h2 { font-size: 17px; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
+.day.latest h2 { font: 650 30px/1.15 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.02em; margin-bottom: 4px; }
+.day .icon-button { color: var(--dim); }
+.day .icon-button:hover { color: var(--text); }
+.day.lost { grid-template-columns: minmax(0, 1fr); }
+.day.lost small { overflow-wrap: anywhere; }
+.matches { display: grid; margin: 0 -12px; }
+.match-row { display: grid; grid-template-columns: minmax(110px, 1fr) 128px minmax(90px, 1.5fr) 172px; align-items: center; gap: 20px; min-height: 58px; padding: 6px 12px; border: 0; border-radius: 6px; background: none; text-align: left; }
+.match-row:hover:not(:disabled) { background: var(--raised); }
+.match-name { min-width: 0; }
+.match-name strong, .match-name small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.sets { display: grid; gap: 1px; font-variant-numeric: tabular-nums; line-height: 1.35; color: var(--dim); }
+.sets > span { display: flex; }
+.sets i { width: 48px; font-style: normal; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.sets b { width: 26px; text-align: right; font-weight: 400; }
+.sets .won > i, .sets b.won { color: var(--text); }
+.sets b.won { font-weight: 700; }
+.pattern { width: 100%; height: 26px; display: block; background: #0f1114; border-radius: 3px; }
+.pattern rect { fill: #c99a30; }
+.pattern .flagged { fill: #e0714f; }
+.pattern .set-start { fill: var(--blue); }
+.pattern.none { background: none; border: 1px dashed var(--line); }
+.state { display: flex; align-items: center; gap: 8px; white-space: normal; }
+.state.ready { color: #6fcf8e; }
+.day .continue { justify-self: start; margin-top: 6px; min-height: 40px; padding: 0 18px; }
+.first { max-width: 760px; padding-top: 8vh; display: grid; gap: 28px; justify-items: start; }
+.first h2 { font: 650 30px/1.15 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.02em; color: var(--text); }
+.first ol { margin: 0; padding: 0 0 0 24px; display: grid; gap: 18px; }
+.first li { padding-left: 8px; font-size: 15px; }
+.first li::marker { color: var(--accent); font-weight: 700; }
+.first li span { display: block; color: var(--dim); font-size: 14px; }
 
 /* Icons and the buttons that carry them */
 .icon { flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
@@ -305,3 +347,7 @@ dialog.teach { width: min(1320px, 96vw); padding: 14px 18px; }
 .ball-mark { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none; }
 .finished { display: grid; justify-items: center; gap: 12px; padding: 60px 0; }
 .set-head .tie { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--accent); }
+@media (max-width: 1240px) {
+  .day.latest { grid-template-columns: 300px minmax(0, 1fr); gap: 24px; }
+  .match-row { gap: 14px; grid-template-columns: minmax(100px, 1fr) 128px minmax(70px, 1fr) 160px; }
+}

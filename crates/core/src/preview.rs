@@ -15,6 +15,21 @@ pub fn path_for(project_path: &Path, source: &Source) -> PathBuf {
     project_path.with_file_name(format!("{stem}_previews")).join(format!("{}.mp4", source.id))
 }
 
+/// One picture of a video as a data URL, taken from its preview.
+pub fn still(preview: &Path, time: f64) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if !preview.exists() {
+        return Err("This video has no preview yet.".into());
+    }
+    let args = ["-ss", &format!("{time:.3}"), "-i", &preview.to_string_lossy(), "-an", "-vf", "scale=960:-2", "-frames:v", "1", "-q:v", "4", "-f", "mjpeg", "-"].map(String::from);
+    let mut out = Vec::new();
+    ffmpeg::read_frames(&args, 1 << 20, &mut |b| {
+        out.extend(b);
+        Ok(())
+    })?;
+    if out.is_empty() { Err("There's no picture at this time.".into()) } else { Ok(format!("data:image/jpeg;base64,{}", STANDARD.encode(out))) }
+}
+
 pub fn build(source: &Source, out: &Path, cancel: &AtomicBool, progress: &dyn Fn(f64)) -> Result<(), String> {
     fs::create_dir_all(out.parent().unwrap()).map_err(|e| format!("Can't create the previews folder: {e}"))?;
     let part = out.with_extension("part.mp4");
