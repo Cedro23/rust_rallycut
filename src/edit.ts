@@ -168,7 +168,7 @@ export function openMoments(m: Match, waiting: number[]): Map<string, number[]> 
 }
 
 /** The detection result in words, to paste or save. Times count from the start of the match. */
-export function describe(m: Match, d: Detected, threshold: number, version: string): string {
+export function describe(m: Match, d: Detected, threshold: number, version: string, joined?: Detected | null): string {
   const at = (t: number) => clock(t - m.start, true);
   const list = (v: number[]) => (v.length ? v.map(at).join(", ") : "none");
   const s = d.stats;
@@ -189,6 +189,10 @@ export function describe(m: Match, d: Detected, threshold: number, version: stri
   lines.push(`Score from the serves: ${scores(m).map((x) => (x ? `${show(x.points)}${x.final ? "" : " (not a final score)"}` : "no rallies")).join(", ")}`);
   lines.push(d.cues ? `Players and whistles: used. Teams ready without a rally: ${list(d.waiting)}` : "Players and whistles: not searched");
   lines.push(`Sets start at: ${list([m.start, ...m.setStarts])}`, `Camera moved around: ${list(d.cameraMoved)}`);
+  for (const c of joined?.compared ?? []) {
+    lines.push(`${c.name}: ${c.rallies} rallies${c.stats ? `, found ${c.stats.found} of ${c.stats.compared}, ${c.stats.extra.length} not in the list, start off by ${c.stats.startError.toFixed(2)} s, end by ${c.stats.endError.toFixed(2)} s` : ""}`);
+  }
+  for (const [name, why] of joined?.missing ?? []) lines.push(`${name}: ${why}`);
   return lines.join("\n");
 }
 

@@ -13,13 +13,16 @@ import { BoardOverlay } from "./BoardView";
 import { ServeCue } from "./ServeCue";
 import { Sight } from "./Sight";
 import { Teach } from "./Teach";
+import { CamerasPanel } from "./CamerasPanel";
+import { ViewPicture } from "./ViewPicture";
+import * as views from "./views";
 import { MatchRange, MatchSettings } from "./MatchSettings";
 import { RallyList, RallyTools, type Show } from "./RallyPanel";
 import { checkForUpdate } from "./Updater";
 import { MatchRow } from "./MatchRow";
 import { exportKey, nextMatch, state } from "./state";
 import { Timeline } from "./Timeline";
-import type { Corners, Job, Match, Project, Side } from "./types";
+import type { Corners, Job, Match, Project, Side, View } from "./types";
 import { version } from "../package.json";
 
 const RATES = [0.25, 0.5, 1, 1.5, 2, 4];
@@ -27,7 +30,7 @@ const KEYS: [string, string][] = [
   ["Space", "Play or pause"], ["S", "Serve contact"], ["D", "Ball dead"], ["← →", "One frame"], ["Shift ← →", "One second"],
   ["J  L", "5 seconds back, forward"], ["↑ ↓", "Previous, next rally"], ["I  O", "Move the serve, the end, to the playhead"],
   ["X", "Split at the playhead"], ["M", "Merge with the next rally"], ["Delete", "Delete the rally"], ["N", "New set starts here"],
-  ["T", "Serving side"], ["F", "Flag for checking"], ["R", "Replay, no point"], ["E", "Confirm how the point was won"], ["C", "Play only the rallies"], ["+  -", "Speed"], ["V", "Mute or unmute"], ["B", "Show what RallyCut sees"], ["Ctrl Z / Y", "Undo, redo"],
+  ["T", "Serving side"], ["F", "Flag for checking"], ["R", "Replay, no point"], ["E", "Confirm how the point was won"], ["C", "Play only the rallies"], ["+  -", "Speed"], ["V", "Mute or unmute"], ["B", "Show what RallyCut sees"], ["0", "Show all cameras"], ["1  2 …", "Show one camera only"], ["Ctrl Z / Y", "Undo, redo"],
 ];
 const SOUND = "rallycut.sound";
 const readSound = (): { volume: number; muted: boolean } => {
@@ -44,6 +47,8 @@ const readByHand = () => {
 };
 /** What each match looked like when its export began. Kept while the app runs, also between projects. */
 const exportsBegun = new Map<number, string>();
+/** Camera matchings whose result still has to be put into the project. */
+const syncsBegun = new Set<number>();
 const base = (p: string) => p.split(/[\\/]/).pop();
 
 export function Editor({ path, initial, first, saveRef, onClose }: { path: string; initial: Project; /** The match to begin with. */ first?: string; saveRef: RefObject<() => Promise<void>>; onClose: () => void }) {
@@ -60,6 +65,10 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
   const [moments, setMoments] = useState<number[]>([]);
   const [sight, setSight] = useState(false);
   const [court, setCourt] = useState<Corners | null>(null);
+  /** The extra camera whose court is being marked. */
+  const [courtOf, setCourtOf] = useState<string | null>(null);
+  const [focused, setFocus] = useState<views.Focus>("all");
+  const [held, setHeld] = useState<views.Held | null>(null);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [jobs, setJobs] = useState<Job[]>([]);
   const [hidden, setHidden] = useState<number[]>([]);
@@ -67,7 +76,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
   const [note, setNote] = useState("");
   const [exporting, setExporting] = useState(false);
   const [detecting, setDetecting] = useState<false | "simple" | "details">(false);
-  const [panel, setPanel] = useState<"rallies" | "settings">("rallies");
+  const [panel, setPanel] = useState<"rallies" | "settings" | "cameras">("rallies");
   const [showing, setShowing] = useState<Show>("all");
   const [teaching, setTeaching] = useState(false);
   const [byHand, setByHand] = useState(readByHand);
@@ -77,6 +86,9 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
   const activeTab = useRef<HTMLButtonElement>(null);
   useEffect(() => { activeTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [matchId]);
 
+  const extra = project.views ?? [];
+  // A camera that was removed can't stay in focus.
+  const focus: views.Focus = !extra.length ? "main" : focused === "all" || focused === "main" || extra.some((v) => v.id === focused) ? focused : "all";
   const match = project.matches.find((m) => m.id === matchId) ?? null;
   const rally = match?.rallies.find((r) => r.id === rallyId) ?? null;
   const day = edit.dayLength(project);
@@ -152,7 +164,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
 
   const refresh = useCallback(async () => {
     try {
-      const ready = await api.previews(path, latest.current.sources);
+      const ready = await api.previews(path, views.allSources(latest.current));
       setPreviews((old) => (JSON.stringify(old) === JSON.stringify(ready) ? old : ready));
       setJobs(await api.jobs());
     } catch (e) {
@@ -160,11 +172,11 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
     }
   }, [path]);
   useEffect(() => {
-    if (initial.sources.length) api.buildPreviews(path, initial.sources).catch((e) => setNote(message(e)));
+    if (initial.sources.length) api.buildPreviews(path, views.allSources(initial)).catch((e) => setNote(message(e)));
     void refresh();
     const id = setInterval(refresh, 700);
     return () => clearInterval(id);
-  }, [refresh, path, initial.sources]);
+  }, [refresh, path, initial]);
 
   // A finished export is noted on its match. It isn't an edit, so undo leaves it alone.
   useEffect(() => {
@@ -176,11 +188,61 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
     setHistory((h) => ({ past: h.past.map(note), now: note(h.now), future: h.future.map(note) }));
   }, [jobs]);
 
+  // A finished matching goes into its camera. Not an edit either.
+  useEffect(() => {
+    for (const j of jobs.filter((j) => j.kind === "sync" && syncsBegun.has(j.id) && !["queued", "running"].includes(j.status))) {
+      syncsBegun.delete(j.id);
+      if (j.status !== "done") continue;
+      const links = JSON.parse(j.output!);
+      // Without a match, what was lined up before stays.
+      const put = (p: Project) => (links.length ? views.setLinks(p, j.target, links) : p);
+      setHistory((h) => ({ past: h.past.map(put), now: put(h.now), future: h.future.map(put) }));
+      if (!links.length) setNote("The sound couldn't be matched with the main camera. Line the camera up by hand.");
+    }
+  }, [jobs]);
+  const matchSound = async (p: Project, id: string) => {
+    try {
+      syncsBegun.add(await api.sync(path, p, id));
+      await refresh();
+    } catch (e) {
+      setNote(message(e));
+    }
+  };
+  const addCamera = async () => {
+    const paths = await pick.videos();
+    if (!paths?.length) return;
+    try {
+      const known = new Set(views.allSources(project).map((s) => s.path));
+      if (paths.some((p) => known.has(p))) return setNote("One of those videos is already in the project.");
+      const { project: next, view } = views.addView(latest.current, await api.probe(paths));
+      commit(next);
+      setFocus("all");
+      setNote("");
+      // Both wait in the same line, so the matching starts when the previews are there.
+      await api.buildPreviews(path, views.allSources(next));
+      await matchSound(next, view.id);
+    } catch (e) {
+      setNote(message(e));
+    }
+  };
+  const hold = (v: View) => attempt(() => {
+    if (held?.view === v.id) {
+      commit(views.pin(project, held, time));
+      setHeld(null);
+      return;
+    }
+    const at = views.viewAt(project, v, time);
+    if (!at) throw new Error("That camera has no picture here. Move the playhead first.");
+    player.current?.pause();
+    setFocus("all");
+    setHeld({ view: v.id, source: at.source.id, local: at.local });
+  });
+
   const addVideos = async () => {
     const paths = await pick.videos();
     if (!paths?.length) return;
     try {
-      const known = new Set(project.sources.map((s) => s.path));
+      const known = new Set(views.allSources(project).map((s) => s.path));
       const fresh = paths.filter((p) => !known.has(p));
       if (!fresh.length) return setNote("Those videos are already in the project.");
       const sources = await api.probe(fresh);
@@ -216,7 +278,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
     setRallyId(null);
     setPending(null);
     setCourt(null);
-    if (!id) setPanel("rallies");
+    if (!id && panel === "settings") setPanel("rallies");
     const m = project.matches.find((x) => x.id === id);
     if (m && (time < m.start || time >= m.end)) player.current?.seek(m.start);
   };
@@ -300,7 +362,8 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
     "-": () => setRate((r) => RATES[Math.max(0, RATES.indexOf(r) - 1)]),
     arrowup: () => neighbour(-1),
     arrowdown: () => neighbour(1),
-    escape: () => { setPending(null); setCourt(null); setMenu(false); },
+    escape: () => { setPending(null); if (court) endCourt(); setHeld(null); setMenu(false); },
+    ...(extra.length && !court ? { "0": () => setFocus("all"), "1": () => setFocus("main"), ...Object.fromEntries(extra.map((v, i) => [String(i + 2), () => setFocus(v.id)])) } : {}),
   };
   const run = (key: string) => () => attempt(actions[key]);
   const onKey = (e: KeyboardEvent) => {
@@ -336,7 +399,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
   const before = project.matches.findLast((m) => m.start < time);
   const after = project.matches.find((m) => m.end > time);
   const activeCourt = match && edit.courtAt(match, time);
-  const shownJobs = jobs.filter((j) => !hidden.includes(j.id) && (j.kind !== "preview" ? j.status !== "cancelled" && project.matches.some((m) => m.id === j.target) : ["queued", "running", "failed"].includes(j.status) && project.sources.some((x) => x.id === j.target)));
+  const shownJobs = jobs.filter((j) => !hidden.includes(j.id) && (j.kind === "sync" ? ["queued", "running", "failed"].includes(j.status) && extra.some((v) => v.id === j.target) : j.kind !== "preview" ? j.status !== "cancelled" && project.matches.some((m) => m.id === j.target) : ["queued", "running", "failed"].includes(j.status) && views.allSources(project).some((x) => x.id === j.target)));
   const removeSet = useCallback((i: number) => match && setMatch({ ...match, setStarts: match.setStarts.filter((_, k) => k !== i) }), [match, setMatch]);
 
   const moveEdge = (edge: "start" | "end") => () => match && attempt(() => commit(edit.moveMatchEdge(project, match.id, edge, time)));
@@ -358,8 +421,18 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
   const markCourt = () => {
     player.current?.pause();
     setDetecting(false);
+    setCourtOf(null);
+    if (extra.length) setFocus("main");
     setCourt(activeCourt?.corners ?? []);
   };
+  const markViewCourt = (id: string) => match && attempt(() => {
+    if (!views.viewAt(project, extra.find((v) => v.id === id)!, time)) throw new Error("That camera has no picture here. Move the playhead to where it was filming.");
+    player.current?.pause();
+    setCourtOf(id);
+    setFocus(id);
+    setCourt(views.viewCourtAt(match, id, time)?.corners ?? []);
+  });
+  const endCourt = () => { setCourt(null); if (extra.length) setFocus("all"); };
   const setSide = (side: Side) => match && rally && setMatch({ ...match, rallies: match.rallies.map((r) => (r.id === rally.id ? { ...r, serving: r.serving === side ? null : side } : r)) });
   const openFind = (view: "simple" | "details") => () => {
     player.current?.pause();
@@ -421,6 +494,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
         {menu && (
           <div className="menu">
             {menuItem("film", "Video files", `${project.sources.length} ${project.sources.length === 1 ? "file" : "files"}${waiting ? `, ${waiting} without a preview yet` : ""}`, () => setDialog("videos"))}
+            {menuItem("camera", "Cameras", extra.length ? `Main camera and ${extra.length} more` : "Add a second point of view", () => setPanel("cameras"), !day)}
             {menuItem("keyboard", "Keyboard shortcuts", "Every key on one page", () => setDialog("shortcuts"))}
             {menuItem("details", "Search accuracy", "Comparison with your list, and report", openFind("details"), !match)}
             {menuItem("ball", "Show it the ball", "Helps it follow the ball better", () => { player.current?.pause(); setTeaching(true); }, !match?.rallies.length)}
@@ -432,8 +506,18 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
 
       <main>
         <div className="viewer">
-        <Player ref={player} project={project} previews={previews} rate={rate} volume={sound.muted ? 0 : sound.volume} onTime={onTime} onPlaying={setPlaying}>
-          {court && <CourtEditor corners={court} onChange={setCourt} />}
+        <Player ref={player} project={project} previews={previews} rate={rate} volume={sound.muted ? 0 : sound.volume} hidden={focus !== "all" && focus !== "main"}
+          beside={extra.length > 0 && extra.map((v) => {
+            const lines = match && views.viewCourtAt(match, v.id, time);
+            return (
+              <ViewPicture key={v.id} project={project} view={v} previews={previews} time={time} playing={playing} rate={rate} held={held?.view === v.id ? held : null}
+                hidden={focus !== "all" && focus !== v.id} onToggle={() => player.current?.toggle()} onFocus={() => setFocus(focus === "all" ? v.id : "all")}>
+                {court && courtOf === v.id ? <CourtEditor corners={court} onChange={setCourt} />
+                  : !court && !playing && lines && <svg className="court" viewBox="0 0 1 1" preserveAspectRatio="none"><CourtLines corners={lines.corners} /></svg>}
+              </ViewPicture>
+            );
+          })} onTime={onTime} onPlaying={setPlaying}>
+          {court && !courtOf && <CourtEditor corners={court} onChange={setCourt} />}
           {!court && sight && match && hereReady && (
             <Sight key={match.id} path={path} project={project} match={match} time={time} ratio={project.sources[0].width / project.sources[0].height} onClose={() => setSight(false)} />
           )}
@@ -452,15 +536,22 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
             </div>
           )}
         </Player>
+        {extra.length > 0 && !court && (
+          <div className="segmented angles" role="group" aria-label="Cameras shown">
+            {[["all", "All cameras"], ["main", "Main"], ...extra.map((v) => [v.id, v.name])].map(([id, name], i) => (
+              <button key={id} aria-pressed={focus === id} title={`Key ${i}`} onClick={(e) => { setFocus(id); e.currentTarget.blur(); }}>{name}</button>
+            ))}
+          </div>
+        )}
 
         {(court || note || pending !== null) && (
           <div className={court ? "note" : "note floating"} role="status">
             {court ? (
               <>
-                <span>{court.length < 4 ? `Click the ${CORNER_NAMES[court.length]} corner. It can be outside the picture.` : "Drag the corners until the lines match the court."}</span>
-                <button className="primary" disabled={court.length < 4} onClick={() => attempt(() => { setMatch(edit.setCourt(need(), time, court)); setCourt(null); })}>Save court</button>
+                <span>{court.length < 4 ? `Click the ${CORNER_NAMES[court.length]} corner${courtOf ? ", as this camera sees it" : ""}. It can be outside the picture.` : "Drag the corners until the lines match the court."}</span>
+                <button className="primary" disabled={court.length < 4} onClick={() => attempt(() => { setMatch(courtOf ? views.setViewCourt(need(), courtOf, time, court) : edit.setCourt(need(), time, court)); endCourt(); })}>Save court</button>
                 <button onClick={() => setCourt([])}>Start again</button>
-                <button onClick={() => setCourt(null)}>Cancel</button>
+                <button onClick={endCourt}>Cancel</button>
               </>
             ) : note ? <><span className="warn">{note}</span><IconButton icon="close" name="Dismiss" tip="above" onClick={() => setNote("")} /></>
               : <span>Serve marked. Press D when the ball is dead, or Escape to cancel.</span>}
@@ -501,7 +592,12 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
       </main>
 
       <aside>
-        {!match ? (
+        {panel === "cameras" ? (
+          <CamerasPanel project={project} match={match} time={time} previews={previews} jobs={jobs} held={held} onAdd={addCamera} onClose={() => { setHeld(null); setPanel("rallies"); }}
+            onRename={(id, name) => commit(views.renameView(project, id, name))} onRemove={(id) => { commit(views.removeView(project, id)); setNote("The camera was removed. Undo brings it back."); }}
+            onMatchSound={(id) => void matchSound(project, id)} onByHand={(id) => commit(views.setLinks(project, id, views.guessLinks(project, extra.find((v) => v.id === id)!), true))}
+            onNudge={(id, by) => commit(views.nudge(project, id, by))} onHold={hold} onCourt={markViewCourt} />
+        ) : !match ? (
           <div className="settings">
             <h2>Whole day <small>{edit.clock(day)}</small></h2>
             {!project.matches.length ? (

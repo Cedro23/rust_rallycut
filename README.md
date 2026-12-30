@@ -32,6 +32,8 @@ To publish a version, change the version number in `package.json`, `src-tauri/ta
 
 Searches run on whatever is fastest: a graphics card or the processor. **Search speed** in the menu shows which, and compares them all.
 
+A second camera can help: add its files under **Cameras** in the menu. RallyCut lines it up with the main camera by sound, shows both next to each other (keys 0, 1, 2), and searches both. **Find rallies** then compares the main camera alone with all cameras together. The exported video still comes from the main camera.
+
 To help it follow the ball better, choose **Show it the ball** in the menu and click the ball in the pictures it shows. **Save for training** puts your answers in one file, with under a second of video for each picture. That file is for training the ball model; nothing is sent anywhere.
 
 The menu at the top right has the video files, the list of keys, and how accurate the search was. Changes are saved automatically, and your original videos are never modified.

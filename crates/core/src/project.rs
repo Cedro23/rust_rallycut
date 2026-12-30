@@ -3,7 +3,7 @@
 //! All times are seconds on the "day timeline": every source file placed one
 //! after the other, in order. A match or a rally can therefore span two files.
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Write, path::Path};
+use std::{collections::BTreeMap, fs, io::Write, path::Path};
 
 pub const VERSION: u32 = 1;
 
@@ -28,6 +28,34 @@ pub struct Project {
     pub scoreboard: Scoreboard,
     #[serde(default)]
     pub result: ResultOptions,
+    /// Extra cameras. `sources` are from the main one, which gives the time and the exported video.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<View>,
+}
+
+/// Another camera that filmed the same day from somewhere else.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct View {
+    pub id: String,
+    pub name: String,
+    pub sources: Vec<Source>,
+    #[serde(default)]
+    pub links: Vec<Link>,
+    /// The links were set by hand, not by comparing the sound.
+    #[serde(default)]
+    pub manual: bool,
+}
+
+/// How the time of an extra file relates to that of a main one:
+/// main = at + extra * (1 + drift), both counted from the start of their file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Link {
+    pub main: String,
+    pub extra: String,
+    pub at: f64,
+    /// No two cameras count seconds exactly the same.
+    #[serde(default)]
+    pub drift: f64,
 }
 
 /// The final score at the end of the exported video.
@@ -94,6 +122,9 @@ pub struct Match {
     pub exported: Option<Exported>,
     pub rallies: Vec<Rally>,
     pub courts: Vec<Court>,
+    /// The court in the picture of each extra camera, by its id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub view_courts: BTreeMap<String, Vec<Court>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

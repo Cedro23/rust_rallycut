@@ -24,7 +24,10 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [threshold, setThreshold] = useState(DEFAULT);
-  const [result, setResult] = useState<Detected | null>(null);
+  const extra = project.views ?? [];
+  const [together, setTogether] = useState(false);
+  const [alone, setAlone] = useState<Detected | null>(null);
+  const [joined, setJoined] = useState<Detected | null>(null);
   const [error, setError] = useState("");
   const [shared, setShared] = useState("");
   const [savedTo, setSavedTo] = useState("");
@@ -38,9 +41,9 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
     if (busy) return;
     let current = true;
     const id = setTimeout(() => {
-      api.detected(path, project, match.id, threshold).then(
-        (d) => current && (setResult(d), setError("")),
-        (e) => current && (setResult(null), setError(/hasn't finished/.test(message(e)) ? "" : message(e))),
+      Promise.all([api.detected(path, project, match.id, threshold), extra.length ? api.detected(path, project, match.id, threshold, true) : null]).then(
+        ([d, all]) => current && (setAlone(d), setJoined(all), setError("")),
+        (e) => current && (setAlone(null), setJoined(null), setError(/hasn't finished/.test(message(e)) ? "" : message(e))),
       );
     }, 150);
     return () => { current = false; clearTimeout(id); };
@@ -55,7 +58,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
       setError(message(e));
     }
   };
-  const copy = () => navigator.clipboard.writeText(describe(match, result!, threshold, version))
+  const copy = () => navigator.clipboard.writeText(describe(match, result!, threshold, version, joined))
     .then(() => { setSavedTo(""); setShared("Results copied."); }, () => setError("Couldn't copy the results."));
   const saveReport = async () => {
     const name = (match.name || "match").replace(/[<>:"/\\|?*]/g, "-");
@@ -63,7 +66,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
     if (!out) return;
     if (!/\.zip$/i.test(out)) out += ".zip";
     try {
-      await api.report(path, project, match.id, describe(match, result!, threshold, version), out);
+      await api.report(path, project, match.id, describe(match, result!, threshold, version, joined), out);
       setSavedTo(out);
     } catch (e) {
       setError(message(e));
@@ -71,6 +74,14 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
   };
   const go = (t: number) => (
     <button key={t} className="link" onClick={() => { onGo(t); onClose(); }}>{clock(t - match.start)}</button>
+  );
+  // The main camera decides, unless the user wants the others to help.
+  const helped = !!joined?.compared.length;
+  const result = together && helped ? joined : alone;
+  const unsearched = joined?.missing.some(([, why]) => /hasn't finished/.test(why));
+  const trouble = joined && joined.missing.length > 0 && (
+    <p className="notice">{joined.missing.map(([name, why]) => <span key={name + why}>{name}: {/hasn't finished/.test(why) ? "not searched yet." : why} </span>)}
+      {unsearched && <button className="link" onClick={start}>Search it now</button>}</p>
   );
   const s = result?.stats;
   const fresh = result && match.rallies.length ? newOnly(match, result.rallies).length : 0;
@@ -120,6 +131,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
               <>
                 <p>RallyCut follows the ball and marks each rally, from the serve to the dead ball. Everything stays on this computer.</p>
                 <p>It will search <strong>{clock(length)}</strong> of video, from {clock(match.start)} to {clock(match.end)}. {mine > 0 && `Your ${plural(mine)} stay as they are until you choose otherwise.`}</p>
+                {extra.length > 0 && <p>It also searches {extra.map((v) => v.name).join(" and ")}, if the court is marked there, which takes longer. You can then compare the results.</p>}
                 <p className="hint">It's quicker without the warm-up. You can trim the match in its settings.</p>
               </>
             ) : <p>First mark the four corners of the court. They tell RallyCut where the camera is, which it needs to recognise a serve.</p>}
@@ -142,6 +154,13 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
           {tab === "rallies" ? (
             <>
               <div className="body">
+                {helped && (
+                  <div className="segmented" role="group" aria-label="Cameras used">
+                    <button aria-pressed={!together} onClick={() => setTogether(false)}>Main camera</button>
+                    <button aria-pressed={together} onClick={() => setTogether(true)}>All cameras</button>
+                  </div>
+                )}
+                {trouble}
                 <div className="count"><strong>{result.rallies.length}</strong><span>{result.rallies.length === 1 ? "rally" : "rallies"} found<br /><small>{check ? `${check} to check, because they are less certain` : "None look uncertain"}</small></span></div>
                 <div className="strip" role="img" aria-label="Where the rallies are in the match">
                   {result.rallies.map((r) => <i key={r.id} className={r.flagged ? "check" : ""} style={{ left: at(r.serve), width: `${((r.dead - r.serve) / length) * 100}%` }} />)}
@@ -182,9 +201,18 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
           ) : (
             <>
               <div className="body">
+                {trouble}
+                {helped && joined!.compared[0].stats && (
+                  <table className="compare">
+                    <thead><tr><th>Camera</th><th>Found</th><th>Not in your list</th><th>Start off by</th><th>End off by</th></tr></thead>
+                    <tbody>
+                      {joined!.compared.map((c, i) => <tr key={i}><th>{c.name}</th><td>{c.stats!.found} of {c.stats!.compared}</td><td>{c.stats!.extra.length}</td><td>{c.stats!.startError.toFixed(2)} s</td><td>{c.stats!.endError.toFixed(2)} s</td></tr>)}
+                    </tbody>
+                  </table>
+                )}
                 {s ? (
                   <>
-                    <p>How the search compares with the {plural(s.compared)} in your list. Correct your list first: any mistake in it counts against the search.</p>
+                    <p>{helped && <strong>{together ? "All cameras. " : "Main camera. "}</strong>}How the search compares with the {plural(s.compared)} in your list. Correct your list first: any mistake in it counts against the search.</p>
                     <table>
                       <tbody>
                         <tr><th>Found</th><td>{s.found} of {s.compared}</td></tr>

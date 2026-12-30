@@ -6,9 +6,10 @@ use crate::{
     detect, export, ffmpeg,
     jobs::Jobs,
     people, preview,
-    project::{Project, Rally, Source},
+    project::{Court, Project, Rally, Source, View},
     net,
-    report, sound, teach,
+    report, sound, sync, teach,
+    views::{self, Compared, Sighting},
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -72,7 +73,7 @@ struct SavePictureArg {
     out: PathBuf,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DetectArg {
     project_path: PathBuf,
@@ -80,6 +81,34 @@ struct DetectArg {
     match_id: String,
     #[serde(default)]
     threshold: Option<f64>,
+    /// Look from this extra camera instead of the main one.
+    #[serde(default)]
+    view: Option<String>,
+    /// Put together what all cameras see.
+    #[serde(default)]
+    together: bool,
+}
+impl DetectArg {
+    fn seen_from(&self, view: Option<&View>) -> DetectArg {
+        DetectArg { view: view.map(|v| v.id.clone()), together: false, ..self.clone() }
+    }
+    fn view(&self) -> Result<Option<&View>, String> {
+        self.view.as_ref().map(|id| self.project.views.iter().find(|v| v.id == *id).ok_or_else(|| "This camera is no longer in the project.".to_string())).transpose()
+    }
+    fn courts(&self) -> Result<&[Court], String> {
+        let m = self.project.find_match(&self.match_id)?;
+        Ok(match &self.view {
+            None => &m.courts,
+            Some(id) => m.view_courts.get(id).map_or(&[], Vec::as_slice),
+        })
+    }
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncArg {
+    project_path: PathBuf,
+    project: Project,
+    view: String,
 }
 
 #[derive(Deserialize)]
@@ -132,6 +161,10 @@ struct Detected {
     cues: bool,
     /// The teams were ready to play, but no rally was found.
     waiting: Vec<f64>,
+    /// The main camera alone, each extra one alone, and all together. Empty with one camera.
+    compared: Vec<Compared>,
+    /// What is wrong with an extra camera: its name and why it can't help, or not fully.
+    missing: Vec<(String, String)>,
 }
 
 #[derive(Deserialize)]
@@ -205,6 +238,9 @@ fn sight(a: &SightArg) -> Result<Sight, String> {
 /// The parts of each file that a match covers: file, its preview, times in the file, and its offset in the day.
 fn parts(a: &DetectArg) -> Result<Vec<(Source, PathBuf, f64, f64, f64)>, String> {
     let m = a.project.find_match(&a.match_id)?;
+    if let Some(v) = a.view()? {
+        return view_parts(a, v);
+    }
     let mut offset = 0.0;
     let mut out = Vec::new();
     for s in &a.project.sources {
@@ -221,14 +257,44 @@ fn parts(a: &DetectArg) -> Result<Vec<(Source, PathBuf, f64, f64, f64)>, String>
     Ok(out)
 }
 
-fn cameras(a: &DetectArg) -> Result<Vec<(f64, detect::Camera)>, String> {
+/// The same for an extra camera. Its own offset in the day is right for the middle of the
+/// match, where a clock that runs a little off makes the least difference.
+fn view_parts(a: &DetectArg, v: &View) -> Result<Vec<(Source, PathBuf, f64, f64, f64)>, String> {
     let m = a.project.find_match(&a.match_id)?;
-    if m.courts.is_empty() {
-        return Err("Mark the court first.".into());
+    let mut day = 0.0;
+    let mut out = Vec::new();
+    for main in &a.project.sources {
+        let (lo, hi) = (m.start.max(day), m.end.min(day + main.duration));
+        for l in v.links.iter().filter(|l| l.main == main.id && hi > lo) {
+            let Some(s) = v.sources.iter().find(|s| s.id == l.extra) else { continue };
+            let local = |t: f64| ((t - day - l.at) / (1.0 + l.drift)).clamp(0.0, s.duration);
+            let (from, to) = (local(lo), local(hi));
+            if to - from < 1.0 {
+                continue;
+            }
+            let p = preview::path_for(&a.project_path, s);
+            if !p.is_file() {
+                return Err("Its previews aren't ready yet.".into());
+            }
+            out.push((s.clone(), p, from, to, day + l.at + l.drift * (from + to) / 2.0));
+        }
+        day += main.duration;
     }
-    let s = &a.project.sources[0];
+    out.sort_by(|a, b| (a.2 + a.4).total_cmp(&(b.2 + b.4)));
+    if out.is_empty() {
+        return Err(if v.links.is_empty() { "It isn't matched with the main camera yet." } else { "It didn't film this match." }.into());
+    }
+    Ok(out)
+}
+
+fn cameras(a: &DetectArg) -> Result<Vec<(f64, detect::Camera)>, String> {
+    let courts = a.courts()?;
+    if courts.is_empty() {
+        return Err(if a.view.is_some() { "The court isn't marked in its picture." } else { "Mark the court first." }.into());
+    }
+    let s = a.view()?.map_or(&a.project.sources, |v| &v.sources).first().ok_or("There are no videos.")?;
     let aspect = s.width as f64 / s.height.max(1) as f64;
-    m.courts.iter().map(|c| Ok((c.from, detect::Camera::from_court(&c.corners, aspect)?))).collect()
+    courts.iter().map(|c| Ok((c.from, detect::Camera::from_court(&c.corners, aspect)?))).collect()
 }
 
 /// Waiting players and the referee's whistles, in day time. None if the search hasn't looked at them yet.
@@ -270,50 +336,110 @@ fn teach_moments(a: &DetectArg) -> Result<Vec<teach::Moment>, String> {
     Ok(teach::moments(&stretches))
 }
 
-fn detected(a: &DetectArg) -> Result<Detected, String> {
+/// What one camera found on its own.
+struct One {
+    rallies: Vec<Sighting>,
+    /// The teams were clearly waiting until here.
+    ready: Vec<f64>,
+    cues: bool,
+    thumbs: Vec<(f64, Vec<u8>)>,
+    /// The stretches of the day that it filmed.
+    covers: Vec<[f64; 2]>,
+}
+fn one(a: &DetectArg, threshold: f64) -> Result<One, String> {
     let m = a.project.find_match(&a.match_id)?;
     let cams = cameras(a)?;
-    let threshold = a.threshold.unwrap_or(detect::DEFAULT_THRESHOLD);
     let cues = match_cues(a, &cams)?;
     let with = cues.clone().unwrap_or_default();
-    let mut rallies: Vec<Rally> = Vec::new();
-    let mut alone = Vec::new();
-    let mut thumbs = Vec::new();
+    let mut out = One { rallies: vec![], ready: with.ready.iter().filter(|r| with.sure(r)).map(|r| r.to).collect(), cues: cues.is_some(), thumbs: vec![], covers: vec![] };
     for (s, preview, from, to, offset) in parts(a)? {
         let (t0, frames, pictures) = detect::gather(&s, &preview, from, to).ok_or("The search hasn't finished for this match.")?;
-        thumbs.extend(pictures.into_iter().map(|(t, p)| (t + offset, p)).filter(|(t, _)| (m.start - 15.0..m.end).contains(t)));
+        out.covers.push([from + offset, to + offset]);
+        out.thumbs.extend(pictures.into_iter().map(|(t, p)| (t + offset, p)).filter(|(t, _)| (m.start - 15.0..m.end).contains(t)));
         let local: Vec<_> = cams.iter().map(|(t, c)| (t - offset - t0, c.clone())).collect();
         for f in detect::find(&frames, ball::fps(&s), &local, threshold, &with.since(t0 + offset)) {
             let mut r = f.rally(format!("a{:x}", ((f.serve + t0 + offset) * 1000.0) as u64), t0 + offset, threshold);
             r.serve = r.serve.max(m.start);
             r.dead = r.dead.min(m.end);
             if r.dead - r.serve > 0.3 {
-                rallies.push(r);
-                alone.push(f.alone);
+                out.rallies.push(Sighting { rally: r, score: f.score, alone: f.alone });
             }
         }
     }
     // Usually the teams wait or the referee whistles before a serve. Where that
     // holds for this match, a rally without either is worth a look.
-    let backed = alone.iter().filter(|a| !**a).count();
-    if backed >= 8 && backed * 10 >= alone.len() * 7 {
-        for (r, a) in rallies.iter_mut().zip(&alone) {
-            r.flagged |= *a;
+    let backed = out.rallies.iter().filter(|r| !r.alone).count();
+    if backed >= 8 && backed * 10 >= out.rallies.len() * 7 {
+        for r in &mut out.rallies {
+            r.rally.flagged |= r.alone;
         }
     }
-    let waiting = with.ready.iter()
-        .filter(|r| with.sure(r))
-        .map(|r| r.to)
-        .filter(|t| !rallies.iter().any(|r| r.serve - 4.0 < *t && *t < r.dead + 2.0))
-        .collect();
-    let mut camera_moved = Vec::new();
-    for (i, c) in m.courts.iter().enumerate() {
-        let until = m.courts.get(i + 1).map_or(m.end, |n| n.from);
-        let part: Vec<_> = thumbs.iter().filter(|(t, _)| *t < until).cloned().collect();
-        camera_moved.extend(detect::moved(&part, c.from));
+    Ok(out)
+}
+
+fn detected(a: &DetectArg) -> Result<Detected, String> {
+    let m = a.project.find_match(&a.match_id)?;
+    let threshold = a.threshold.unwrap_or(detect::DEFAULT_THRESHOLD);
+    let main = one(&a.seen_from(None), threshold)?;
+    let mut all = main.rallies.clone();
+    let mut ready = main.ready.clone();
+    let list = |s: &[Sighting]| s.iter().map(|s| s.rally.clone()).collect::<Vec<Rally>>();
+    let stats = |r: &[Rally]| (!m.rallies.is_empty()).then(|| detect::compare(r, &m.rallies));
+    let (mut compared, mut missing) = (Vec::new(), Vec::new());
+    if a.together {
+        for v in &a.project.views {
+            match one(&a.seen_from(Some(v)), threshold) {
+                Ok(extra) => {
+                    for t in moved(&extra.thumbs, a.seen_from(Some(v)).courts()?, m.end) {
+                        let t = (t - m.start) as u64;
+                        missing.push((v.name.clone(), format!("It seems to have moved around {}:{:02}. Mark its court again from there.", t / 60, t % 60)));
+                    }
+                    let covers = |t: f64| extra.covers.iter().any(|c| (c[0]..c[1]).contains(&t));
+                    let opposite = views::opposite(&main.rallies, &extra.rallies);
+                    all = views::join(&all, &extra.rallies, opposite, &covers, threshold);
+                    ready.extend(extra.ready.iter().filter(|t| !main.ready.iter().any(|u| (*t - u).abs() < 4.0)));
+                    let r = list(&extra.rallies);
+                    compared.push(Compared { name: v.name.clone(), rallies: r.len(), stats: stats(&r) });
+                }
+                Err(e) => missing.push((v.name.clone(), e)),
+            }
+        }
+        if !compared.is_empty() {
+            let r = list(&main.rallies);
+            compared.insert(0, Compared { name: "Main camera".into(), rallies: r.len(), stats: stats(&r) });
+            let r = list(&all);
+            compared.push(Compared { name: "Together".into(), rallies: r.len(), stats: stats(&r) });
+        }
     }
-    let stats = (!m.rallies.is_empty()).then(|| detect::compare(&rallies, &m.rallies));
-    Ok(Detected { rallies, stats, camera_moved, cues: cues.is_some(), waiting })
+    let rallies = list(&all);
+    ready.sort_by(f64::total_cmp);
+    let waiting = ready.into_iter().filter(|t| !rallies.iter().any(|r| r.serve - 4.0 < *t && *t < r.dead + 2.0)).collect();
+    let camera_moved = moved(&main.thumbs, &m.courts, m.end);
+    Ok(Detected { stats: stats(&rallies), rallies, camera_moved, cues: main.cues, waiting, compared, missing })
+}
+
+/// When the camera no longer stood as it did when the court was marked.
+fn moved(thumbs: &[(f64, Vec<u8>)], courts: &[Court], end: f64) -> Vec<f64> {
+    courts.iter().enumerate().filter_map(|(i, c)| {
+        let until = courts.get(i + 1).map_or(end, |n| n.from);
+        let part: Vec<_> = thumbs.iter().filter(|(t, _)| *t < until).cloned().collect();
+        detect::moved(&part, c.from)
+    }).collect()
+}
+
+/// Every camera that can be searched for this match, the main one first: its files with their court.
+fn work(a: &DetectArg) -> Result<Vec<cues::Part>, String> {
+    let of = |a: &DetectArg| -> Result<Vec<cues::Part>, String> {
+        cameras(a)?;
+        let courts = a.courts()?;
+        let court = |t: f64| courts.iter().rev().find(|c| c.from <= t + 1e-6).unwrap_or(&courts[0]).corners;
+        Ok(parts(a)?.into_iter().map(|(s, p, from, to, offset)| (s, p, from, to, court(from + offset))).collect())
+    };
+    let mut out = of(&a.seen_from(None))?;
+    if a.together {
+        out.extend(a.project.views.iter().filter_map(|v| of(&a.seen_from(Some(v))).ok()).flatten());
+    }
+    Ok(out)
 }
 
 impl Service {
@@ -389,10 +515,7 @@ impl Service {
             }
             "detect" => {
                 let a: DetectArg = parse(args)?;
-                cameras(&a)?;
-                let courts = &a.project.find_match(&a.match_id)?.courts;
-                let court = |t: f64| courts.iter().rev().find(|c| c.from <= t + 1e-6).unwrap_or(&courts[0]).corners;
-                let work: Vec<_> = parts(&a)?.into_iter().map(|(s, p, from, to, offset)| (s, p, from, to, court(from + offset))).collect();
+                let work = work(&a)?;
                 let name = a.project.find_match(&a.match_id)?.name.clone();
                 reply(self.jobs.add("detect", &a.match_id, format!("Finding rallies in {name}"), move |cancel, progress| {
                     let start = std::time::Instant::now();
@@ -405,6 +528,20 @@ impl Service {
             }
             "detected" => reply(detected(&parse(args)?)?),
             "sight" => reply(sight(&parse(args)?)?),
+            // The links come back as the output of the job.
+            "sync" => {
+                let a: SyncArg = parse(args)?;
+                let v = a.project.views.iter().find(|v| v.id == a.view).ok_or("This camera is no longer in the project.")?;
+                let with = |s: &[Source]| s.iter().map(|s| (s.clone(), preview::path_for(&a.project_path, s))).collect::<Vec<_>>();
+                let (main, extra) = (with(&a.project.sources), with(&v.sources));
+                reply(self.jobs.add("sync", &v.id, format!("Matching the sound of {}", v.name), move |cancel, progress| {
+                    if let Some((s, _)) = main.iter().chain(&extra).find(|(_, p)| !p.is_file()) {
+                        return Err(format!("The preview of {} is missing.", s.path.rsplit(['/', '\\']).next().unwrap_or_default()));
+                    }
+                    let links = sync::links(&main, &extra, cancel, progress)?;
+                    serde_json::to_string(&links).map_err(|e| e.to_string())
+                }))
+            }
             "engine" => {
                 net::use_card(parse::<EngineArg>(args)?.card);
                 reply(net::status())
@@ -412,7 +549,15 @@ impl Service {
             "speed" => reply(net::compare(3.0)?),
             "report" => {
                 let a: ReportArg = parse(args)?;
-                let covered: Vec<_> = parts(&a.detect)?.into_iter().map(|(s, p, from, to, _)| (s, p, from, to)).collect();
+                let mut covered = parts(&a.detect.seen_from(None))?;
+                // Extra cameras come along if they have been searched.
+                for v in &a.detect.project.views {
+                    let from = a.detect.seen_from(Some(v));
+                    if let (Ok(p), Ok(_)) = (parts(&from), one(&from, detect::DEFAULT_THRESHOLD)) {
+                        covered.extend(p);
+                    }
+                }
+                let covered: Vec<_> = covered.into_iter().map(|(s, p, from, to, _)| (s, p, from, to)).collect();
                 reply(report::save(&a.out, &a.text, &a.detect.project, &a.detect.match_id, &covered)?)
             }
             "teach" => reply(teach_moments(&parse(args)?)?),

@@ -122,3 +122,41 @@ fn players_standing_in_a_break_dont_make_a_rally() {
     let short = Cues { ready: vec![Ready { from: 9.0, to: 10.5, firm: false }], ..Default::default() };
     assert!(find(&v, FPS, &[(0.0, cam)], DEFAULT_THRESHOLD, &short).is_empty());
 }
+
+#[test]
+fn a_camera_at_the_other_end_adds_what_the_main_one_missed() {
+    use rallycut_core::views::{join, opposite, Sighting};
+    let cam = Camera::from_court(&COURT, 16.0 / 9.0).unwrap();
+    let empty = || vec![Frame::default(); (130.0 * FPS) as usize];
+    let (mut main, mut extra) = (empty(), empty());
+    // Both cameras see the same flights, each from behind its own end line.
+    let turned = |p: [f64; 3]| [9.0 - p[0], 18.0 - p[1], p[2]];
+    let mut play = |t: f64, seen_by_main: bool, far: bool| {
+        let end = |p| if far { p } else { turned(p) };
+        for (a, b, from, to) in [
+            (-1.0, 0.0, [4.0, 18.5, 1.2], [4.0, 18.3, 2.5]), (0.0, 1.2, [4.0, 18.3, 2.5], [5.0, 3.0, 0.8]),
+            (1.2, 2.6, [5.0, 3.0, 0.8], [4.0, 8.0, 2.3]), (2.6, 3.8, [4.0, 8.0, 2.3], [2.0, 8.0, 2.8]), (3.8, 4.5, [2.0, 8.0, 2.8], [3.0, 15.0, 0.1]),
+        ] {
+            if seen_by_main {
+                film(&mut main, &cam, t + a, t + b, end(from), end(to));
+            }
+            film(&mut extra, &cam, t + a, t + b, turned(end(from)), turned(end(to)));
+        }
+    };
+    play(10.0, true, true);
+    play(40.0, true, false);
+    // Somebody stood in front of the main camera.
+    play(70.0, false, true);
+    play(100.0, true, true);
+    let look = |v: &[Frame]| -> Vec<Sighting> {
+        find(v, FPS, &[(0.0, cam.clone())], DEFAULT_THRESHOLD, &Default::default()).iter()
+            .map(|f| Sighting { rally: f.rally(format!("a{}", f.serve), 0.0, DEFAULT_THRESHOLD), score: f.score, alone: f.alone }).collect()
+    };
+    let (a, b) = (look(&main), look(&extra));
+    assert_eq!((a.len(), b.len()), (3, 4), "{a:#?} {b:#?}");
+    assert!(opposite(&a, &b));
+    let all = join(&a, &b, true, &|_| true, DEFAULT_THRESHOLD);
+    let serves: Vec<_> = all.iter().map(|s| (s.rally.serve.round(), s.rally.serving.unwrap())).collect();
+    assert_eq!(serves, [(10.0, Side::Far), (40.0, Side::Near), (70.0, Side::Far), (100.0, Side::Far)]);
+    assert!(all[2].rally.flagged);
+}

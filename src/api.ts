@@ -26,9 +26,12 @@ export const api = {
   export: (project: Project, matchId: string, out: string, keepRate: boolean, overlay?: Overlay, result?: { image: string; thumbnail: string; seconds: number }) =>
     call<number>("export", { project, matchId, out, keepRate, ...(overlay && { overlay }), ...(result && { result }) }),
   savePicture: (image: string, out: string) => call<null>("savePicture", { image, out }),
-  detect: (projectPath: string, project: Project, matchId: string) => call<number>("detect", { projectPath, project, matchId }),
-  detected: (projectPath: string, project: Project, matchId: string, threshold: number) =>
-    call<Detected>("detected", { projectPath, project, matchId, threshold }),
+  /** Searches the main camera, and the extra ones too if they are ready. */
+  detect: (projectPath: string, project: Project, matchId: string) => call<number>("detect", { projectPath, project, matchId, together: true }),
+  detected: (projectPath: string, project: Project, matchId: string, threshold: number, together = false) =>
+    call<Detected>("detected", { projectPath, project, matchId, threshold, together }),
+  /** Finds out when an extra camera was recording. Its links are the output of the job. */
+  sync: (projectPath: string, project: Project, view: string) => call<number>("sync", { projectPath, project, view }),
   sight: (projectPath: string, project: Project, matchId: string, from: number, to: number) =>
     call<SightData>("sight", { projectPath, project, matchId, from, to }),
   report: (projectPath: string, project: Project, matchId: string, text: string, out: string) =>

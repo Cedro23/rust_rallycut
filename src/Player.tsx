@@ -10,13 +10,17 @@ export interface PlayerHandle {
 }
 
 /** Plays the previews of all files as if they were one long video. */
-export function Player({ ref, project, previews, rate, volume, onTime, onPlaying, children }: {
+export function Player({ ref, project, previews, rate, volume, hidden = false, beside, onTime, onPlaying, children }: {
   ref: Ref<PlayerHandle>;
   project: Project;
   previews: Record<string, string>;
   rate: number;
   /** 0 to 1; 0 when muted. */
   volume: number;
+  /** Another camera is shown alone. This one goes on, because it gives the time and the sound. */
+  hidden?: boolean;
+  /** Pictures of other cameras. */
+  beside?: ReactNode;
   onTime: (t: number) => void;
   onPlaying: (p: boolean) => void;
   children?: ReactNode;
@@ -97,11 +101,12 @@ export function Player({ ref, project, previews, rate, volume, onTime, onPlaying
   const first = project.sources[0];
   const ratio = first?.height ? first.width / first.height : 16 / 9;
   return (
-    <div className="stage" style={{ "--ar": ratio } as CSSProperties}>
-      <div className="picture">
+    <div className={`stage${beside ? " many" : ""}`}>
+      <div className={`picture${hidden ? " away" : ""}`} style={{ "--ar": ratio } as CSSProperties}>
         <video ref={video} preload="auto" onEnded={ended} onClick={toggle} />
         {children}
       </div>
+      {beside}
     </div>
   );
 }

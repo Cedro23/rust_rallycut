@@ -54,6 +54,24 @@ export interface Match {
   exported?: { path: string; at: string; key: string } | null;
   rallies: Rally[];
   courts: Court[];
+  /** The court in the picture of each extra camera, by its id. */
+  viewCourts?: Record<string, Court[]>;
+}
+/** How the time of an extra file relates to a main one: main = at + extra * (1 + drift). */
+export interface Link {
+  main: string;
+  extra: string;
+  at: number;
+  drift: number;
+}
+/** Another camera that filmed the same day. */
+export interface View {
+  id: string;
+  name: string;
+  sources: Source[];
+  links: Link[];
+  /** Set by hand, not by comparing the sound. */
+  manual?: boolean;
 }
 export interface Margins {
   before: number;
@@ -75,10 +93,12 @@ export interface Project {
   scoreboard?: Scoreboard;
   /** The final score at the end of the video. Missing means on, for 5 seconds. */
   result?: { off: boolean; seconds: number };
+  /** Extra cameras. `sources` are from the main one, which gives the time and the exported video. */
+  views?: View[];
 }
 export interface Job {
   id: number;
-  kind: "preview" | "export" | "detect";
+  kind: "preview" | "export" | "detect" | "sync";
   target: string;
   label: string;
   status: "queued" | "running" | "done" | "failed" | "cancelled";
@@ -114,6 +134,10 @@ export interface Detected {
   cues: boolean;
   /** The teams were ready to play, but no rally was found. */
   waiting: number[];
+  /** The main camera alone, each extra one alone, and all together. Empty with one camera. */
+  compared: { name: string; rallies: number; stats: Stats | null }[];
+  /** What is wrong with an extra camera: its name, and the problem. */
+  missing: [string, string][];
 }
 /** What the search sees in a short part of a match. Positions are fractions of the picture. */
 export interface SightData {

@@ -150,7 +150,23 @@ aside h2 { font-size: 16px; color: var(--text); }
 .viewer { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; gap: 8px; }
 .stage { flex: 1; min-height: 0; display: grid; place-items: center; background: #0d0f12; border-radius: 6px; overflow: hidden; container-type: size; }
 .picture { position: relative; aspect-ratio: var(--ar); width: min(100cqw, 100cqh * var(--ar)); }
-.picture:has(.editing) { width: min(66cqw, 66cqh * var(--ar)); }
+.stage.many { display: flex; flex-wrap: wrap; place-content: center; align-items: center; gap: 6px; position: relative; }
+/* As large as fits, next to each other or one above the other. */
+.stage.many .picture { width: max(min(50cqw - 3px, 100cqh * var(--ar)), min(100cqw, (50cqh - 3px) * var(--ar))); }
+.stage.many:has(.picture:nth-child(3)) .picture { width: min(50cqw - 3px, (50cqh - 3px) * var(--ar)); }
+.stage.many:has(.away) .picture { width: min(100cqw, 100cqh * var(--ar)); }
+/* Out of sight but still running. */
+.stage.many .picture.away { position: absolute; width: 160px; opacity: 0; pointer-events: none; }
+.angles { align-self: center; flex: none; }
+.angles button { padding: 3px 14px; min-height: 28px; }
+.camera { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.camera input { flex: 1; min-width: 0; font-weight: 600; }
+.camera button { justify-self: start; }
+.camera details { display: grid; }
+.camera details[open] > * { margin-top: 8px; }
+.camera summary { cursor: pointer; color: var(--dim); }
+.nudge button { padding: 4px 8px; font-variant-numeric: tabular-nums; }
+.stage .picture:has(.editing) { width: min(66cqw, 66cqh * var(--ar)); }
 .picture video { width: 100%; height: 100%; display: block; object-fit: fill; }
 .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px; text-align: center; color: var(--dim); background: #0d0f12; }
 .court { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
@@ -392,3 +408,8 @@ canvas.export-picture { display: block; }
 .speeds td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .speeds td:nth-child(2) { width: 100%; }
 .speeds .bar { display: block; height: 10px; border-radius: 3px; background: var(--rally); }
+
+.compare { width: 100%; }
+.compare th, .compare td { text-align: right; font-variant-numeric: tabular-nums; }
+.compare th:first-child { text-align: left; }
+.compare tr:last-child { font-weight: 600; }

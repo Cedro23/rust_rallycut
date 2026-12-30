@@ -18,7 +18,7 @@ use zip::{write::SimpleFileOptions, ZipWriter};
 pub fn save(out: &Path, text: &str, project: &Project, match_id: &str, parts: &[(Source, PathBuf, f64, f64)]) -> Result<(), String> {
     let mut p = project.clone();
     p.matches.retain(|m| m.id == match_id);
-    for s in &mut p.sources {
+    for s in p.sources.iter_mut().chain(p.views.iter_mut().flat_map(|v| &mut v.sources)) {
         // Only the file name: folder names are nobody else's business.
         s.path = s.path.rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
     }
