@@ -30,7 +30,7 @@ To publish a version, change the version number in `package.json`, `src-tauri/ta
 5. Go through the rallies with the up and down arrows, starting with the "To check" list. Fix, delete or add rallies where needed (**S** at the serve, **D** when the ball is dead). The list also points out unusually long gaps, where a rally may have been missed. Press **N** at the first rally of each new set. A tie-break is marked in the list, with the change of ends at 8 points. If it's wrong, use the menu of the set: it can mark a tie-break, or move the change of ends to the selected rally. Under "Suggested", confirm serving errors and aces with **E**, or click **No**.
 6. Export. A scoreboard shows the sets, the points and who serves, and says who won each point. Team A is the team that serves the first rally. **Only rallies** shows the video as it will be exported. The video ends with the final score over a picture of the match, which is also saved next to it as a thumbnail. Add a logo for each team there; it is kept for the next matches. The chapters for the YouTube description are saved next to the video.
 
-Searches run on the graphics card if it can do it, and on the processor otherwise. **Search speed** in the menu shows which, and compares both.
+Searches run on whatever is fastest: a graphics card or the processor. **Search speed** in the menu shows which, and compares them all.
 
 To help it follow the ball better, choose **Show it the ball** in the menu and click the ball in the pictures it shows. **Save for training** puts your answers in one file, with under a second of video for each picture. That file is for training the ball model; nothing is sent anywhere.
 

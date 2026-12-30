@@ -398,7 +398,7 @@ impl Service {
                     let start = std::time::Instant::now();
                     cues::search(&work, cancel, progress)?;
                     let secs = start.elapsed().as_secs();
-                    let place = if net::status().card { "graphics card" } else { "processor" };
+                    let place = net::status().card.unwrap_or("processor".into());
                     // Nothing was left to do when everything had been searched before.
                     Ok(if secs < 2 { String::new() } else { format!("{}:{:02} on the {place}", secs / 60, secs % 60) })
                 }))
@@ -409,7 +409,7 @@ impl Service {
                 net::use_card(parse::<EngineArg>(args)?.card);
                 reply(net::status())
             }
-            "speed" => reply(net::compare(5.0)?),
+            "speed" => reply(net::compare(3.0)?),
             "report" => {
                 let a: ReportArg = parse(args)?;
                 let covered: Vec<_> = parts(&a.detect)?.into_iter().map(|(s, p, from, to, _)| (s, p, from, to)).collect();

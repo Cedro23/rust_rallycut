@@ -13,6 +13,7 @@ async function call<T>(cmd: string, args: object = {}): Promise<T> {
   return JSON.parse(text);
 }
 
+export type Speeds = { processor: number; cards: { name: string; speed: number | null; reason: string | null }[]; fastest: number | null };
 export const api = {
   check: () => call<{ ffmpeg: boolean }>("check"),
   open: (path: string) => call<Project>("open", { path }),
@@ -42,8 +43,8 @@ export const api = {
   /** One picture of a video: small from its preview, or full size from the original. */
   still: (projectPath: string, source: Source, time: number, full = false) => call<string>("still", { projectPath, source, time, full }),
   /** Chooses where searches run, and says whether the graphics card can be used. */
-  engine: (card: boolean) => call<{ card: boolean; reason: string | null }>("engine", { card }),
-  speed: () => call<{ card: number | null; processor: number; difference: number | null }>("speed"),
+  engine: (card: boolean) => call<{ card: string | null; reason: string | null }>("engine", { card }),
+  speed: () => call<Speeds>("speed"),
   jobs: () => call<Job[]>("jobs"),
   cancel: (id: number) => call<null>("cancel", { id }),
 };
