@@ -598,7 +598,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
           details={detecting === "details"} onMarkCourt={markCourt}
           onStarted={refresh} onUse={(r) => { setMatch(edit.useDetected(match, r)); setRallyId(null); }} onAdd={(r) => setMatch(edit.addDetected(match, r))} onGo={seek} onClose={() => setDetecting(false)} />
       )}
-      {exporting && match && <ExportDialog path={path} project={project} match={match} onStarted={(job) => { exportsBegun.set(job, exportKey(match, project)); void refresh(); }} onMargins={(margins) => commit({ ...project, margins })} onMatch={setMatch} onScoreboard={(scoreboard) => commit({ ...project, scoreboard })} onClose={() => setExporting(false)} />}
+      {exporting && match && <ExportDialog path={path} project={project} match={match} playhead={time} onResult={(result) => commit({ ...project, result })} onStarted={(job) => { exportsBegun.set(job, exportKey(match, project)); void refresh(); }} onMargins={(margins) => commit({ ...project, margins })} onMatch={setMatch} onScoreboard={(scoreboard) => commit({ ...project, scoreboard })} onClose={() => setExporting(false)} />}
     </div>
   );
 }

@@ -32,6 +32,22 @@ pub struct Overlay {
     pub shown: Vec<(f64, f64, usize)>,
 }
 
+/// The final score, shown after the last rally. Also saved next to the video, as its thumbnail.
+#[derive(Debug, Deserialize)]
+pub struct ResultScreen {
+    /// JPEG files in base64: one as large as the video, one for the thumbnail.
+    pub image: String,
+    pub thumbnail: String,
+    pub seconds: f64,
+}
+
+fn decode(image: &str) -> Result<Vec<u8>, String> {
+    base64::engine::general_purpose::STANDARD.decode(image).map_err(|e| format!("Bad picture: {e}"))
+}
+pub fn save_picture(image: &str, out: &Path) -> Result<(), String> {
+    fs::write(out, decode(image)?).map_err(|e| format!("Can't write {}: {e}", out.display()))
+}
+
 struct Plan {
     pieces: Vec<(Piece, u64)>, // with their length in output frames
     num: u32,
@@ -118,6 +134,7 @@ pub fn export(
     out: &Path,
     keep_rate: bool,
     overlay: &Overlay,
+    result: Option<&ResultScreen>,
     cancel: &AtomicBool,
     progress: &dyn Fn(f64),
 ) -> Result<(), String> {
@@ -137,15 +154,20 @@ pub fn export(
 
     let picture = |i: usize| tmp.0.join(format!("over{i:04}.png"));
     for (i, image) in overlay.images.iter().enumerate() {
-        let png = base64::engine::general_purpose::STANDARD.decode(image).map_err(|e| format!("Bad scoreboard picture: {e}"))?;
-        fs::write(picture(i), png).map_err(|e| e.to_string())?;
+        save_picture(image, &picture(i))?;
+    }
+    let result_picture = tmp.0.join("result.jpg");
+    // In output frames, like the clips.
+    let result_frames = result.map_or(0, |r| (r.seconds.clamp(1.0, 60.0) * plan.num as f64 / plan.den as f64).round() as u64);
+    if let Some(r) = result {
+        save_picture(&r.image, &result_picture)?;
     }
     let offsets: Vec<f64> = p.sources.iter().scan(0.0, |at, s| { let o = *at; *at += s.duration; Some(o) }).collect();
 
     // The graphics card is tried first; if it refuses, every clip is redone on
     // the processor, because clips can only be joined when encoded the same way.
     ffmpeg::with_fallback(|enc| {
-        let total = plan.total() as f64;
+        let total = (plan.total() + result_frames) as f64;
         let mut done = 0;
         let mut list = String::new();
         for (i, (piece, frames)) in plan.pieces.iter().enumerate() {
@@ -193,6 +215,27 @@ pub fn export(
             done += frames;
             list.push_str(&format!("file '{name}'\n"));
         }
+        if result.is_some() {
+            let secs = plan.seconds(result_frames);
+            let (w, h, num, den) = (plan.width, plan.height, plan.num, plan.den);
+            let mut a: Vec<String> = ["-loop", "1", "-framerate", &format!("{num}/{den}"), "-t", &format!("{:.6}", secs + 0.5), "-i"].map(String::from).into();
+            a.push(result_picture.to_string_lossy().into_owned());
+            a.extend(["-f", "lavfi", "-i", &format!("anullsrc=r=48000:cl=stereo:d={secs:.6}")].map(String::from));
+            a.push("-filter_complex".into());
+            a.push(format!(
+                "[0:v:0]scale={w}:{h}:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p,trim=end_frame={result_frames},\
+                 fade=t=in:st=0:d=0.4,fade=t=out:st={:.3}:d=0.5[v];[1:a:0]aformat=sample_fmts=s16:channel_layouts=stereo[a]",
+                (secs - 0.5).max(0.0)
+            ));
+            a.extend(["-map", "[v]", "-map", "[a]"].map(String::from));
+            a.extend(enc.args(Quality::Export));
+            a.extend(["-c:a", "pcm_s16le", "-video_track_timescale"].map(String::from));
+            a.push(if num < 1000 { num * 1000 } else { num }.to_string());
+            a.push(tmp.0.join("result.mov").to_string_lossy().into_owned());
+            let before = done as f64;
+            ffmpeg::run(&a, secs, cancel, &|x| progress((before + x * result_frames as f64) / total * 0.97))?;
+            list.push_str("file 'result.mov'\n");
+        }
         let list_path = tmp.0.join("list.txt");
         fs::write(&list_path, list).map_err(|e| e.to_string())?;
         let joined = tmp.0.join("joined.mp4");
@@ -200,8 +243,11 @@ pub fn export(
         a.push(list_path.to_string_lossy().into_owned());
         a.extend(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"].map(String::from));
         a.push(joined.to_string_lossy().into_owned());
-        ffmpeg::run(&a, plan.seconds(plan.total()), cancel, &|x| progress(0.97 + x * 0.03))
+        ffmpeg::run(&a, plan.seconds(plan.total() + result_frames), cancel, &|x| progress(0.97 + x * 0.03))
     })?;
     fs::rename(tmp.0.join("joined.mp4"), out).map_err(|e| format!("Can't write {}: {e}", out.display()))?;
+    if let Some(r) = result {
+        save_picture(&r.thumbnail, &out.with_file_name(format!("{stem} thumbnail.jpg")))?;
+    }
     fs::write(out.with_extension("chapters.txt"), chapters_of(&plan).text).map_err(|e| e.to_string())
 }

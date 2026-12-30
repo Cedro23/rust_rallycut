@@ -22,8 +22,9 @@ export const api = {
   buildPreviews: (projectPath: string, sources: Source[]) => call<null>("buildPreviews", { projectPath, sources }),
   chapters: (project: Project, matchId: string, keepRate: boolean) =>
     call<{ text: string; warning: string | null; duration: number }>("chapters", { project, matchId, keepRate }),
-  export: (project: Project, matchId: string, out: string, keepRate: boolean, overlay?: Overlay) =>
-    call<number>("export", { project, matchId, out, keepRate, ...(overlay && { overlay }) }),
+  export: (project: Project, matchId: string, out: string, keepRate: boolean, overlay?: Overlay, result?: { image: string; thumbnail: string; seconds: number }) =>
+    call<number>("export", { project, matchId, out, keepRate, ...(overlay && { overlay }), ...(result && { result }) }),
+  savePicture: (image: string, out: string) => call<null>("savePicture", { image, out }),
   detect: (projectPath: string, project: Project, matchId: string) => call<number>("detect", { projectPath, project, matchId }),
   detected: (projectPath: string, project: Project, matchId: string, threshold: number) =>
     call<Detected>("detected", { projectPath, project, matchId, threshold }),
@@ -38,8 +39,8 @@ export const api = {
     call<null>("teachStore", { projectPath, project, matchId, moments }),
   teachSave: (projectPath: string, project: Project, matchId: string, moments: Moment[], out: string) =>
     call<null>("teachSave", { projectPath, project, matchId, moments, out }),
-  /** One picture of a video, from its preview. */
-  still: (projectPath: string, source: Source, time: number) => call<string>("still", { projectPath, source, time }),
+  /** One picture of a video: small from its preview, or full size from the original. */
+  still: (projectPath: string, source: Source, time: number, full = false) => call<string>("still", { projectPath, source, time, full }),
   jobs: () => call<Job[]>("jobs"),
   cancel: (id: number) => call<null>("cancel", { id }),
 };
@@ -65,6 +66,10 @@ export const pick = {
   async reportFile(name: string): Promise<string | null> {
     if (!desktop) return prompt("Save the report to", name);
     return (await import("@tauri-apps/plugin-dialog")).save({ filters: [{ name: "Report", extensions: ["zip"] }], defaultPath: name });
+  },
+  async pictureFile(name: string): Promise<string | null> {
+    if (!desktop) return prompt("Save the picture to", name);
+    return (await import("@tauri-apps/plugin-dialog")).save({ filters: [{ name: "JPEG picture", extensions: ["jpg"] }], defaultPath: name });
   },
   async exportFile(name: string): Promise<string | null> {
     if (!desktop) return prompt("Export to", name);

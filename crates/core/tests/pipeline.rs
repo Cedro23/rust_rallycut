@@ -40,13 +40,14 @@ fn project(dir: &Path) -> Project {
             id: "m".into(), name: "M".into(), team_a: "AAA".into(), team_b: "BBB".into(),
             start: 0.0, end: 20.0,
             set_starts: vec![14.0],
-            swapped_sets: vec![], ends_change_at: None, tie_break_at: None, exported: None,
+            swapped_sets: vec![], ends_change_at: None, tie_break_at: None, exported: None, cover: None,
             // The second rally runs across the two files.
             rallies: vec![Rally { how: Some("ace".into()), ..rally(3.0, 4.0) }, rally(9.0, 11.0), rally(16.0, 17.0)],
             courts: vec![],
         }],
         margins: Margins { before: 1.0, after: 1.0 },
         scoreboard: Default::default(),
+        result: Default::default(),
     }
 }
 
@@ -55,7 +56,7 @@ fn export_contains_exactly_the_rallies() {
     let dir = tempfile::tempdir().unwrap();
     let p = project(dir.path());
     let out = dir.path().join("out.mp4");
-    export::export(&p, "m", &out, false, &Default::default(), &AtomicBool::new(false), &|_| {}).unwrap();
+    export::export(&p, "m", &out, false, &Default::default(), None, &AtomicBool::new(false), &|_| {}).unwrap();
 
     // Seconds 2-4, 8-11 and 15-17 of the day, at 50 frames per second.
     let expected: Vec<u32> = [2, 3, 4, 8, 9, 10, 11, 15, 16, 17].into();
@@ -77,11 +78,30 @@ fn export_contains_exactly_the_rallies() {
 }
 
 #[test]
+fn ends_with_the_final_score() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = project(dir.path());
+    let picture = dir.path().join("white.jpg");
+    ffmpeg::run(&["-f", "lavfi", "-i", "color=white:s=320x180:d=1", "-frames:v", "1", &picture.to_string_lossy()].map(String::from), 1.0, &AtomicBool::new(false), &|_| {}).unwrap();
+    let image = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, std::fs::read(&picture).unwrap());
+    let result = export::ResultScreen { image: image.clone(), thumbnail: image, seconds: 3.0 };
+    let out = dir.path().join("out.mp4");
+    export::export(&p, "m", &out, false, &Default::default(), Some(&result), &AtomicBool::new(false), &|_| {}).unwrap();
+    let got = levels(&out);
+    // The ten seconds of rallies, then three seconds of the picture that fades in and out.
+    assert_eq!(got.len(), 13 * 50);
+    assert!(got[500] < 40.0 && got[575] > 220.0 && got[649] < 40.0, "{} {} {}", got[500], got[575], got[649]);
+    let info = ffmpeg::probe(&out, "o".into()).unwrap();
+    assert!((info.duration - 13.0).abs() < 0.03, "{}", info.duration);
+    assert!(dir.path().join("out thumbnail.jpg").is_file());
+}
+
+#[test]
 fn never_overwrites_the_original() {
     let dir = tempfile::tempdir().unwrap();
     let p = project(dir.path());
     let src = Path::new(&p.sources[0].path);
-    assert!(export::export(&p, "m", src, false, &Default::default(), &AtomicBool::new(false), &|_| {}).is_err());
+    assert!(export::export(&p, "m", src, false, &Default::default(), None, &AtomicBool::new(false), &|_| {}).is_err());
     assert!(ffmpeg::probe(src, "x".into()).is_ok());
 }
 
@@ -100,7 +120,7 @@ fn preview_keeps_time() {
 fn close_rallies_are_joined_and_sets_are_kept_apart() {
     let mut m = Match {
         id: "m".into(), name: "".into(), team_a: "".into(), team_b: "".into(), start: 0.0, end: 100.0,
-        set_starts: vec![], swapped_sets: vec![], ends_change_at: None, tie_break_at: None, exported: None, rallies: vec![rally(10.0, 12.0), rally(14.0, 16.0)], courts: vec![],
+        set_starts: vec![], swapped_sets: vec![], ends_change_at: None, tie_break_at: None, exported: None, cover: None, rallies: vec![rally(10.0, 12.0), rally(14.0, 16.0)], courts: vec![],
     };
     let margins = Margins { before: 2.0, after: 1.5 };
     assert_eq!(m.clips(margins, false), [Clip { start: 8.0, end: 17.5, set: 1 }]);
@@ -133,7 +153,7 @@ fn pictures_are_laid_over_the_right_moments() {
     // In the first clip (day 2-5), and across the two files (day 9.5-10.5).
     let overlay = export::Overlay { images: vec![image], x: 0, y: 0, shown: vec![(3.0, 3.5, 0), (9.5, 10.5, 0)] };
     let out = dir.path().join("out.mp4");
-    export::export(&p, "m", &out, false, &overlay, &AtomicBool::new(false), &|_| {}).unwrap();
+    export::export(&p, "m", &out, false, &overlay, None, &AtomicBool::new(false), &|_| {}).unwrap();
     let white: Vec<usize> = levels(&out).iter().enumerate().filter(|(_, l)| **l > 240.0).map(|(i, _)| i).collect();
     let expected: Vec<usize> = (50..75).chain(225..275).collect();
     assert_eq!(white, expected);

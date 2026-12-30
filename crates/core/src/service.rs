@@ -61,6 +61,14 @@ struct ExportArg {
     keep_rate: bool,
     #[serde(default)]
     overlay: export::Overlay,
+    /// Shown at the end.
+    result: Option<export::ResultScreen>,
+}
+#[derive(Deserialize)]
+struct SavePictureArg {
+    /// In base64.
+    image: String,
+    out: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -87,6 +95,9 @@ struct StillArg {
     project_path: PathBuf,
     source: Source,
     time: f64,
+    /// Full size, from the original.
+    #[serde(default)]
+    full: bool,
 }
 #[derive(Deserialize)]
 struct PictureArg {
@@ -308,7 +319,8 @@ impl Service {
             "open" => reply(Project::load(&parse::<PathArg>(args)?.path)?),
             "still" => {
                 let a: StillArg = parse(args)?;
-                reply(preview::still(&preview::path_for(&a.project_path, &a.source), a.time)?)
+                let preview = preview::path_for(&a.project_path, &a.source);
+                reply(preview::still(if a.full { Path::new(&a.source.path) } else { &preview }, a.time, a.full)?)
             }
             "save" => {
                 let a: SaveArg = parse(args)?;
@@ -362,9 +374,13 @@ impl Service {
                 let name = a.project.find_match(&a.match_id)?.name.clone();
                 let target = a.match_id.clone();
                 reply(self.jobs.add("export", &target, format!("Export of {name}"), move |cancel, progress| {
-                    export::export(&a.project, &a.match_id, &a.out, a.keep_rate, &a.overlay, cancel, progress)?;
+                    export::export(&a.project, &a.match_id, &a.out, a.keep_rate, &a.overlay, a.result.as_ref(), cancel, progress)?;
                     Ok(a.out.to_string_lossy().into_owned())
                 }))
+            }
+            "savePicture" => {
+                let a: SavePictureArg = parse(args)?;
+                reply(export::save_picture(&a.image, &a.out)?)
             }
             "detect" => {
                 let a: DetectArg = parse(args)?;

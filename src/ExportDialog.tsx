@@ -3,6 +3,8 @@ import { api, message, pick, showInFolder } from "./api";
 import { board, corner, names, render } from "./board";
 import { BoardOverlay } from "./BoardView";
 import { clock, locate } from "./edit";
+import { result as resultOf } from "./result";
+import { fileSafe, ResultView, THUMBNAIL, useResult } from "./ResultView";
 import { show } from "./score";
 import type { Margins, Match, Project, Scoreboard } from "./types";
 
@@ -18,13 +20,15 @@ export const MarginFields = ({ margins, onChange }: { margins: Margins; onChange
     </label>
   ));
 
-export function ExportDialog({ path, project, match, onMargins, onMatch, onScoreboard, onStarted, onClose }: {
+export function ExportDialog({ path, project, match, playhead, onMargins, onMatch, onScoreboard, onResult, onStarted, onClose }: {
   path: string;
   project: Project;
   match: Match;
+  playhead: number;
   onMargins: (m: Margins) => void;
   onMatch: (m: Match) => void;
   onScoreboard: (s: Scoreboard) => void;
+  onResult: (r: { off: boolean; seconds: number }) => void;
   /** The number of the export, to notice when it is done. */
   onStarted: (job: number) => void;
   onClose: () => void;
@@ -35,6 +39,8 @@ export function ExportDialog({ path, project, match, onMargins, onMatch, onScore
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [still, setStill] = useState("");
+  const [tab, setTab] = useState<"rallies" | "result">("rallies");
+  const [busy, setBusy] = useState(false);
   const confirm = useRef<HTMLButtonElement>(null);
   const flagged = match.rallies.filter((r) => r.flagged).length;
   const on = !project.scoreboard?.off;
@@ -47,6 +53,9 @@ export function ExportDialog({ path, project, match, onMargins, onMatch, onScore
   const sets = match.setStarts.length + 1;
   const without = match.rallies.filter((r) => r.noPoint).length;
   const source = project.sources[0];
+  const final = useMemo(() => resultOf(match, source.created), [match, source]);
+  const end = useResult(path, project, match, final);
+  const seconds = final && !project.result?.off ? project.result?.seconds ?? 5 : 0;
   const fps = source.fpsNum / source.fpsDen;
 
   useEffect(() => {
@@ -67,25 +76,32 @@ export function ExportDialog({ path, project, match, onMargins, onMatch, onScore
   }, [project, match.id, keepRate]);
 
   const start = async () => {
-    const name = (match.name || "match").replace(/[<>:"/\\|?*]/g, "-");
-    let out = await pick.exportFile(`${name}.mp4`);
+    let out = await pick.exportFile(`${fileSafe(match.name || "match")}.mp4`);
     if (!out) return;
     if (!/\.mp4$/i.test(out)) out += ".mp4";
+    setBusy(true);
     try {
       // The same size as the video that comes out.
       const first = project.sources[0];
       const video = { width: Math.floor(first.width / 2) * 2, height: Math.floor(first.height / 2) * 2 };
-      onStarted(await api.export(project, match.id, out, keepRate, on ? render(match, project.margins, at, video) : undefined));
+      onStarted(await api.export(project, match.id, out, keepRate, on ? render(match, project.margins, at, video) : undefined,
+        seconds ? { seconds, image: await end.render(video, 0.95), thumbnail: await end.render(THUMBNAIL, 0.9) } : undefined));
       onClose();
     } catch (e) {
       setError(message(e));
     }
+    setBusy(false);
   };
   return (
     <dialog ref={ref} className="export" onClose={onClose}>
       <h2>Export {match.name}</h2>
       <div className="export-body">
       <div className="export-left">
+        <div className="segmented" role="group" aria-label="Part of the video">
+          <button aria-pressed={tab === "rallies"} onClick={() => setTab("rallies")}>During the rallies</button>
+          <button aria-pressed={tab === "result"} disabled={!final} title={final ? undefined : "The score of a set isn't certain yet"} onClick={() => setTab("result")}>Final score and thumbnail</button>
+        </div>
+        {tab === "result" && final ? <ResultView project={project} match={match} result={final} view={end} playhead={playhead} onMatch={onMatch} onOptions={onResult} onError={setError} /> : <>
         <div className="export-picture" style={{ aspectRatio: `${source.width} / ${source.height}` }}>
           {!still && <p className="hint">There's no preview of this moment yet.</p>}
           {still && <img src={still} alt="A moment of the match, as it will look in the video" />}
@@ -98,6 +114,7 @@ export function ExportDialog({ path, project, match, onMargins, onMatch, onScore
           </div>
         )}
         <p>{all.results.length ? `${a}–${b}: ${all.results.map((r) => show(r)).join(", ")}` : `${a} against ${b}`}</p>
+        </>}
         {match.exported && <p className="hint">Exported before, on {new Date(match.exported.at).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. <button className="link" title={match.exported.path} onClick={() => showInFolder(match.exported!.path).catch(() => setError("That video was moved or deleted."))}>Show that video</button></p>}
       </div>
       <div className="export-right">
@@ -126,7 +143,7 @@ export function ExportDialog({ path, project, match, onMargins, onMatch, onScore
       )}
       {info && (
         <>
-          <p>{match.rallies.length - (on ? 0 : without)} rallies, {clock(info.duration)} of video.{!on && without > 0 && ` ${without} "no point" ${without === 1 ? "rally is" : "rallies are"} left out.`}</p>
+          <p>{match.rallies.length - (on ? 0 : without)} rallies, {clock(info.duration + seconds)} of video.{!on && without > 0 && ` ${without} "no point" ${without === 1 ? "rally is" : "rallies are"} left out.`}</p>
           <div className="chapters">
             <pre>{info.text}</pre>
             <button onClick={() => navigator.clipboard.writeText(info.text).then(() => setCopied(true), () => setError("Couldn't copy the chapters."))}>
@@ -136,13 +153,14 @@ export function ExportDialog({ path, project, match, onMargins, onMatch, onScore
           {info.warning && <p className="notice">{info.warning}</p>}
         </>
       )}
+      {!!seconds && <p className="hint">The final score is also saved as a picture next to the video, for its thumbnail.</p>}
       {flagged > 0 && <p className="notice">{flagged} {flagged === 1 ? "rally is" : "rallies are"} still flagged for checking.</p>}
       {error && <p className="notice" role="alert">{error}</p>}
       </div>
       </div>
       <div className="row end">
         <button onClick={onClose}>Cancel</button>
-        <button ref={confirm} className="primary" disabled={!info} onClick={start}>Export video</button>
+        <button ref={confirm} className="primary" disabled={!info || busy} onClick={start}>Export video</button>
       </div>
     </dialog>
   );

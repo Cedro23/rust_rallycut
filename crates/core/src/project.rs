@@ -26,6 +26,21 @@ pub struct Project {
     pub margins: Margins,
     #[serde(default)]
     pub scoreboard: Scoreboard,
+    #[serde(default)]
+    pub result: ResultOptions,
+}
+
+/// The final score at the end of the exported video.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ResultOptions {
+    pub off: bool,
+    pub seconds: f64,
+}
+impl Default for ResultOptions {
+    fn default() -> Self {
+        ResultOptions { off: false, seconds: 5.0 }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,6 +86,9 @@ pub struct Match {
     /// When the teams changed ends in the deciding set, if it was set by hand. 0 if they didn't.
     #[serde(default)]
     pub ends_change_at: Option<f64>,
+    /// The moment behind the final score, in day time. Missing means the longest rally.
+    #[serde(default)]
+    pub cover: Option<f64>,
     /// The last video made of this match.
     #[serde(default)]
     pub exported: Option<Exported>,

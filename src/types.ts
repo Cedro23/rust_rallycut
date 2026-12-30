@@ -48,6 +48,8 @@ export interface Match {
   tieBreakAt?: number | null;
   /** When the teams changed ends in the deciding set, if it was set by hand. 0 if they didn't. */
   endsChangeAt?: number | null;
+  /** The moment behind the final score, in day time. Missing means the longest rally. */
+  cover?: number | null;
   /** The last video made of this match. `key` tells whether it changed since. */
   exported?: { path: string; at: string; key: string } | null;
   rallies: Rally[];
@@ -71,6 +73,8 @@ export interface Project {
   margins: Margins;
   /** Missing means on, in the default corner. */
   scoreboard?: Scoreboard;
+  /** The final score at the end of the video. Missing means on, for 5 seconds. */
+  result?: { off: boolean; seconds: number };
 }
 export interface Job {
   id: number;

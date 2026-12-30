@@ -16,7 +16,7 @@ export interface State {
 export function exportKey(m: Match, p: Project): string {
   const t = (v: number | null | undefined) => (v == null ? null : Math.round(v * 100));
   const text = JSON.stringify([
-    p.margins.before, p.margins.after, !!p.scoreboard?.off, p.scoreboard?.corner ?? "", m.teamA, m.teamB,
+    p.margins.before, p.margins.after, !!p.scoreboard?.off, p.scoreboard?.corner ?? "", !!p.result?.off, p.result?.seconds ?? 5, t(m.cover), m.teamA, m.teamB,
     m.setStarts.map(t), m.swappedSets ?? [], t(m.tieBreakAt), t(m.endsChangeAt),
     m.rallies.map((r) => [t(r.serve), t(r.dead), r.serving, !!r.noPoint, r.how ?? null, r.scoreBefore ?? null]),
   ]);
