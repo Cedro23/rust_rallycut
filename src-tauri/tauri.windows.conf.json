@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeDevCommand": "node tools/graphics.mjs && npm run dev",
+    "beforeBuildCommand": "node tools/graphics.mjs && npm run build"
+  },
+  "bundle": {
+    "resources": {
+      "graphics/onnxruntime.dll": "onnxruntime.dll",
+      "graphics/DirectML.dll": "DirectML.dll",
+      "graphics/ONNX Runtime license.txt": "ONNX Runtime license.txt",
+      "graphics/ONNX Runtime notices.txt": "ONNX Runtime notices.txt"
+    }
+  }
+}

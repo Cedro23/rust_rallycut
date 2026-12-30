@@ -6,6 +6,7 @@ pub mod ends;
 pub mod export;
 pub mod ffmpeg;
 pub mod jobs;
+pub mod net;
 pub mod people;
 pub mod preview;
 pub mod project;

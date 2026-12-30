@@ -20,7 +20,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: node tools/graphics.mjs
       - run: cargo test -p rallycut-core --lib --test detection
+      - name: The libraries for the graphics card load, and give the right answers
+        shell: bash
+        env:
+          RALLYCUT_ONNXRUNTIME: ${{ github.workspace }}\src-tauri\graphics\onnxruntime.dll
+        run: |
+          cargo test -p rallycut-core --lib net
+          cargo run --release -p rallycut-core --example card
+          # These machines have no graphics card, but Windows can pretend to have one.
+          RALLYCUT_CARD=0 cargo run --release -p rallycut-core --example card
       - run: cargo check -p rallycut
 
   release:

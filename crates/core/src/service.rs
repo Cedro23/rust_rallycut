@@ -7,6 +7,7 @@ use crate::{
     jobs::Jobs,
     people, preview,
     project::{Project, Rally, Source},
+    net,
     report, sound, teach,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -98,6 +99,10 @@ struct StillArg {
     /// Full size, from the original.
     #[serde(default)]
     full: bool,
+}
+#[derive(Deserialize)]
+struct EngineArg {
+    card: bool,
 }
 #[derive(Deserialize)]
 struct PictureArg {
@@ -390,12 +395,21 @@ impl Service {
                 let work: Vec<_> = parts(&a)?.into_iter().map(|(s, p, from, to, offset)| (s, p, from, to, court(from + offset))).collect();
                 let name = a.project.find_match(&a.match_id)?.name.clone();
                 reply(self.jobs.add("detect", &a.match_id, format!("Finding rallies in {name}"), move |cancel, progress| {
+                    let start = std::time::Instant::now();
                     cues::search(&work, cancel, progress)?;
-                    Ok(String::new())
+                    let secs = start.elapsed().as_secs();
+                    let place = if net::status().card { "graphics card" } else { "processor" };
+                    // Nothing was left to do when everything had been searched before.
+                    Ok(if secs < 2 { String::new() } else { format!("{}:{:02} on the {place}", secs / 60, secs % 60) })
                 }))
             }
             "detected" => reply(detected(&parse(args)?)?),
             "sight" => reply(sight(&parse(args)?)?),
+            "engine" => {
+                net::use_card(parse::<EngineArg>(args)?.card);
+                reply(net::status())
+            }
+            "speed" => reply(net::compare(5.0)?),
             "report" => {
                 let a: ReportArg = parse(args)?;
                 let covered: Vec<_> = parts(&a.detect)?.into_iter().map(|(s, p, from, to, _)| (s, p, from, to)).collect();

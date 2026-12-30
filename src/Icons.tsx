@@ -34,6 +34,7 @@ const PATHS = {
   keyboard: "M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8",
   details: "M5 19v-8M10 19V5M15 19v-6M20 19V8",
   ball: "M12 4a8 8 0 110 16 8 8 0 010-16M12 12c0-3.5-1.5-6-4-7M12 12c3 1.8 6 1.8 8 .5M12 12c-3 1.7-4.6 4.2-4.4 6.7",
+  speed: "M4.5 17a8.5 8.5 0 1115 0M12 14l4-5M12 13a1.2 1.2 0 110 2.4 1.2 1.2 0 010-2.4",
   update: "M20 12a8 8 0 11-2.5-5.8M20 4v4h-4",
 };
 export type IconName = keyof typeof PATHS;

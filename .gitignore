@@ -3,3 +3,4 @@ dist
 target
 src-tauri/gen
 __pycache__
+/src-tauri/graphics/

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, message, pick } from "./api";
 import { Editor } from "./Editor";
 import { fileName, Home } from "./Home";
+import { wantsCard } from "./CardDialog";
 import { Updater } from "./Updater";
 import type { Project } from "./types";
 
@@ -23,6 +24,7 @@ export function App() {
   const [recent, setRecent] = useState(readRecent);
 
   useEffect(() => {
+    if (!wantsCard()) api.engine(false).catch(() => {});
     api.check().then((c) => setFfmpeg(c.ffmpeg), (e) => setError(message(e)));
   }, []);
 

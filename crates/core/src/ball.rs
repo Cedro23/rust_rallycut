@@ -1,21 +1,23 @@
-//! Finds the ball in every frame with a small neural network, on the processor.
+//! Finds the ball in every frame with a small neural network.
 //!
 //! Results are kept in chunks next to the previews, so an interrupted run
 //! carries on where it stopped and new settings don't need the video again.
-use crate::{ffmpeg, project::Source};
+use crate::{ffmpeg, net, project::Source};
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Mutex, OnceLock,
+        Mutex,
     },
 };
-use tract_onnx::prelude::*;
 
 const W: usize = 1024;
 const H: usize = 576;
 const CLIP: usize = 9;
+/// The network answers for squares of 16 pixels: certainty, position in the square, and size.
+const COLS: usize = W / 16;
+const ROWS: usize = H / 16;
 /// Frames per chunk: a whole number of clips.
 pub const CHUNK: usize = 1512;
 pub const CANDIDATES: usize = 6;
@@ -37,26 +39,6 @@ pub type Frame = [Candidate; CANDIDATES];
 pub struct Chunk {
     pub frames: Vec<Frame>,
     pub thumbs: Vec<Vec<u8>>,
-}
-
-type Model = std::sync::Arc<TypedRunnableModel>;
-
-fn model() -> Result<&'static Model, String> {
-    static MODEL: OnceLock<Result<Model, String>> = OnceLock::new();
-    MODEL
-        .get_or_init(|| {
-            let bytes: &[u8] = include_bytes!("../models/ball.onnx");
-            (|| {
-                tract_onnx::onnx()
-                    .model_for_read(&mut &bytes[..])?
-                    .with_input_fact(0, f32::fact([1, CLIP, H, W]).into())?
-                    .into_optimized()?
-                    .into_runnable()
-            })()
-            .map_err(|e: TractError| format!("Can't load the ball model: {e}"))
-        })
-        .as_ref()
-        .map_err(Clone::clone)
 }
 
 /// Around 25 to 30 frames a second, always an exact fraction of the original rate.
@@ -125,9 +107,10 @@ fn store(path: &Path, c: &Chunk) -> Result<(), String> {
 }
 
 /// The strongest cells of the network's output grid, skipping direct neighbours.
-fn candidates(grid: tract_ndarray::ArrayView3<f32>) -> Frame {
-    let (_, rows, cols) = grid.dim();
-    let mut conf: Vec<f32> = grid.index_axis(tract_ndarray::Axis(0), 0).iter().copied().collect();
+fn candidates(grid: &[f32]) -> Frame {
+    let (rows, cols) = (ROWS, COLS);
+    let at = |k: usize, r: usize, c: usize| grid[(k * rows + r) * cols + c];
+    let mut conf = grid[..rows * cols].to_vec();
     let mut out = Frame::default();
     for slot in &mut out {
         let (best, score) = conf.iter().enumerate().fold((0, 0f32), |a, (i, v)| if *v > a.1 { (i, *v) } else { a });
@@ -136,10 +119,10 @@ fn candidates(grid: tract_ndarray::ArrayView3<f32>) -> Frame {
         }
         let (r, c) = (best / cols, best % cols);
         *slot = Candidate {
-            x: (c as f32 + grid[[1, r, c]]) / cols as f32,
-            y: (r as f32 + grid[[2, r, c]]) / rows as f32,
+            x: (c as f32 + at(1, r, c)) / cols as f32,
+            y: (r as f32 + at(2, r, c)) / rows as f32,
             score,
-            size: 2.0 * grid[[3, r, c]],
+            size: 2.0 * at(3, r, c),
         };
         for y in r.saturating_sub(1)..(r + 2).min(rows) {
             for x in c.saturating_sub(1)..(c + 2).min(cols) {
@@ -166,7 +149,6 @@ fn thumbnail(frame: &[u8]) -> Vec<u8> {
 }
 
 fn process(s: &Source, preview: &Path, i: usize, cancel: &AtomicBool, tick: &dyn Fn()) -> Result<(), String> {
-    let model = model()?;
     let (num, den) = rate(s);
     let start = (i * CHUNK) as f64 / fps(s);
     let args = [
@@ -189,13 +171,12 @@ fn process(s: &Source, preview: &Path, i: usize, cancel: &AtomicBool, tick: &dyn
             }
         }
         // The last clip of a file is filled up by repeating its last frame.
-        let input = tract_ndarray::Array4::from_shape_fn((1, CLIP, H, W), |(_, f, y, x)| {
-            bytes[(f.min(n - 1) * H + y) * W + x] as f32 / 255.0
-        });
-        let out = model.run(tvec!(Tensor::from(input).into())).map_err(|e| format!("Ball model failed: {e}"))?;
-        let out = out[0].to_plain_array_view::<f32>().map_err(|e| e.to_string())?;
-        for f in 0..n {
-            let grid = out.slice(tract_ndarray::s![0, f * 4..f * 4 + 4, .., ..]);
+        let mut input: Vec<f32> = bytes[..n * W * H].iter().map(|v| *v as f32 / 255.0).collect();
+        while input.len() < CLIP * W * H {
+            input.extend_from_within((n - 1) * W * H..n * W * H);
+        }
+        let out = net::BALL.run(&input)?;
+        for grid in out.chunks(4 * ROWS * COLS).take(n) {
             chunk.frames.push(candidates(grid));
         }
         tick();
@@ -220,7 +201,7 @@ pub fn track(parts: &[(Source, PathBuf, f64, f64)], cancel: &AtomicBool, progres
     if todo.is_empty() {
         return Ok(());
     }
-    model()?;
+    net::BALL.prepare()?;
     let next = AtomicUsize::new(0);
     let clips = AtomicUsize::new(0);
     let error = Mutex::new(None);
@@ -228,8 +209,7 @@ pub fn track(parts: &[(Source, PathBuf, f64, f64)], cancel: &AtomicBool, progres
     let per_chunk = CHUNK / CLIP;
     let ready = total - todo.len();
     let report = Mutex::new(progress);
-    // One thread is left free so that the PC stays usable.
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(1).clamp(1, 16).min(todo.len());
+    let threads = net::threads().min(todo.len());
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| loop {

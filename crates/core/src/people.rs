@@ -1,12 +1,11 @@
 //! Finds the people in the picture twice a second with a small neural network.
 //! Before a serve everyone stands still, which the ball alone can't tell.
-use crate::{ffmpeg, project::Source};
+use crate::{ffmpeg, net, project::Source};
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::{atomic::{AtomicBool, Ordering}, OnceLock},
+    sync::atomic::{AtomicBool, Ordering},
 };
-use tract_onnx::prelude::*;
 
 const N: usize = 416;
 /// Pictures per second, and per stored chunk.
@@ -16,26 +15,6 @@ const SURE: f32 = 0.2;
 
 /// A person: left, top, width and height as fractions of the picture, and certainty.
 pub type Person = [f32; 5];
-
-type Model = std::sync::Arc<TypedRunnableModel>;
-
-fn model() -> Result<&'static Model, String> {
-    static MODEL: OnceLock<Result<Model, String>> = OnceLock::new();
-    MODEL
-        .get_or_init(|| {
-            let bytes: &[u8] = include_bytes!("../models/people.onnx");
-            (|| {
-                tract_onnx::onnx()
-                    .model_for_read(&mut &bytes[..])?
-                    .with_input_fact(0, f32::fact([1, 3, N, N]).into())?
-                    .into_optimized()?
-                    .into_runnable()
-            })()
-            .map_err(|e: TractError| format!("Can't load the people model: {e}"))
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
 
 /// Part of the picture: left, top, width, height as fractions.
 type Area = [f64; 4];
@@ -104,15 +83,16 @@ pub fn encode(frames: &[Vec<Person>]) -> Vec<u8> {
 }
 
 /// Reads one square of the picture that ffmpeg prepared, blue-green-red.
-fn look(model: &Model, bytes: &[u8], scale: (f32, f32), area: Area, out: &mut Vec<Person>) -> TractResult<()> {
-    let input = tract_ndarray::Array4::from_shape_fn((1, 3, N, N), |(_, c, y, x)| bytes[(y * N + x) * 3 + c] as f32);
-    let result = model.run(tvec!(Tensor::from(input).into()))?;
-    let result = result[0].to_plain_array_view::<f32>()?;
+fn look(bytes: &[u8], scale: (f32, f32), area: Area, out: &mut Vec<Person>) -> Result<(), String> {
+    // The colours one after the other, instead of together for every pixel.
+    let input: Vec<f32> = (0..3).flat_map(|c| bytes.chunks_exact(3).map(move |p| p[c] as f32)).collect();
+    let result = net::PEOPLE.run(&input)?;
+    let values = result.len() / (0..3).map(|k| (N / (8 << k)).pow(2)).sum::<usize>();
     let mut i = 0;
     for step in [8usize, 16, 32] {
         for y in 0..N / step {
             for x in 0..N / step {
-                let v = |k: usize| result[[0, i, k]];
+                let v = |k: usize| result[i * values + k];
                 let score = v(4) * v(5);
                 if score >= SURE {
                     let s = step as f32;
@@ -152,7 +132,6 @@ fn distinct(mut all: Vec<Person>) -> Vec<Person> {
 
 /// Works through one chunk of a preview.
 pub fn process(s: &Source, preview: &Path, i: usize, far: Area, cancel: &AtomicBool) -> Result<(), String> {
-    let model = model()?;
     let aspect = s.width as f64 / s.height.max(1) as f64;
     // Both views are made to fit a square, keeping their shape.
     let fit = |aspect: f64| {
@@ -183,7 +162,7 @@ pub fn process(s: &Source, preview: &Path, i: usize, far: Area, cancel: &AtomicB
         }
         let mut found = Vec::new();
         for (part, size, area) in [(&bytes[..square], a, [0.0, 0.0, 1.0, 1.0]), (&bytes[square..], b, far)] {
-            look(model, part, (size.0 as f32, size.1 as f32), area, &mut found).map_err(|e| format!("People model failed: {e}"))?;
+            look(part, (size.0 as f32, size.1 as f32), area, &mut found)?;
         }
         frames.push(distinct(found));
         Ok(())

@@ -389,3 +389,6 @@ canvas.export-picture { display: block; }
 .logo { display: flex; align-items: center; }
 .logo img { width: 26px; height: 26px; object-fit: contain; }
 .export-left input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--text); }
+.speeds td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.speeds td:nth-child(2) { width: 100%; }
+.speeds .bar { display: block; height: 10px; border-radius: 3px; background: var(--rally); }

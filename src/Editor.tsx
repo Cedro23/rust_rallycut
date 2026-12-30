@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, message, pick, showInFolder } from "./api";
 import { CORNER_NAMES, CourtEditor, CourtLines } from "./Court";
+import { CardDialog } from "./CardDialog";
 import { DetectDialog } from "./DetectDialog";
 import * as edit from "./edit";
 import { ExportDialog } from "./ExportDialog";
@@ -71,7 +72,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
   const [teaching, setTeaching] = useState(false);
   const [byHand, setByHand] = useState(readByHand);
   const [menu, setMenu] = useState(false);
-  const [dialog, setDialog] = useState<"videos" | "shortcuts" | null>(null);
+  const [dialog, setDialog] = useState<"videos" | "shortcuts" | "speed" | null>(null);
   const player = useRef<PlayerHandle>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
   useEffect(() => { activeTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [matchId]);
@@ -423,6 +424,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
             {menuItem("keyboard", "Keyboard shortcuts", "Every key on one page", () => setDialog("shortcuts"))}
             {menuItem("details", "Search accuracy", "Comparison with your list, and report", openFind("details"), !match)}
             {menuItem("ball", "Show it the ball", "Helps it follow the ball better", () => { player.current?.pause(); setTeaching(true); }, !match?.rallies.length)}
+            {menuItem("speed", "Search speed", "Graphics card or processor", () => setDialog("speed"))}
             {menuItem("update", "Check for updates", `You have version ${version}`, checkForUpdate)}
           </div>
         )}
@@ -560,7 +562,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
             <div key={j.id} className={j.status}>
               <span>{j.label}</span>
               {j.status === "running" && <progress value={j.progress} aria-label={j.label} />}
-              <small>{j.status === "running" ? `${Math.floor(j.progress * 100)}%` : j.status === "queued" ? "Waiting" : j.status === "done" ? (j.kind === "detect" ? "Done. Open Find rallies to see the result." : <>Done: <button className="link path" title="Show it in the file explorer" onClick={() => showInFolder(j.output!).catch(() => setNote("Couldn't open the folder. The video may have been moved."))}>{j.output}</button></>) : j.error}</small>
+              <small>{j.status === "running" ? `${Math.floor(j.progress * 100)}%` : j.status === "queued" ? "Waiting" : j.status === "done" ? (j.kind === "detect" ? `Done${j.output ? ` in ${j.output}` : ""}. Open Find rallies to see the result.` : <>Done: <button className="link path" title="Show it in the file explorer" onClick={() => showInFolder(j.output!).catch(() => setNote("Couldn't open the folder. The video may have been moved."))}>{j.output}</button></>) : j.error}</small>
               {j.status === "running" || j.status === "queued"
                 ? <button className="link" onClick={() => api.cancel(j.id).then(refresh)}>Stop</button>
                 : <button className="link" onClick={() => setHidden((h) => [...h, j.id])}>Dismiss</button>}
@@ -570,6 +572,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
       )}
 
       {teaching && match && <Teach path={path} project={project} match={match} onClose={() => setTeaching(false)} />}
+      {dialog === "speed" && <CardDialog searching={jobs.some((j) => j.kind === "detect" && (j.status === "running" || j.status === "queued"))} onClose={() => setDialog(null)} />}
       {dialog === "shortcuts" && (
         <Dialog title="Keyboard shortcuts" onClose={() => setDialog(null)}>
           <dl>{KEYS.map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>

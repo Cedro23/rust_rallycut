@@ -3,6 +3,7 @@
 use crate::{
     ball,
     detect::Camera,
+    net,
     people::{self, Person},
     project::Source,
     sound::{self, Whistle},
@@ -213,7 +214,7 @@ pub fn search(parts: &[Part], cancel: &AtomicBool, progress: &(dyn Fn(f64) + Syn
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let failed = Mutex::new(None);
     let report = Mutex::new(progress);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(1).clamp(1, 16).min(todo.len());
+    let threads = net::threads().min(todo.len());
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
