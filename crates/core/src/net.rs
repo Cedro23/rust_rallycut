@@ -131,7 +131,12 @@ impl Net {
     }
     fn card(&self) -> Result<&Shared, String> {
         self.card
-            .get_or_init(|| if cfg!(windows) { self.session(true) } else { Err("Only on Windows.".into()) })
+            .get_or_init(|| {
+                if !cfg!(windows) {
+                    return Err("Only on Windows.".into());
+                }
+                self.session(true).map_err(|e| if e.contains("No devices detected") { "No graphics card was found that can do it.".into() } else { e })
+            })
             .as_ref()
             .map_err(Clone::clone)
     }
