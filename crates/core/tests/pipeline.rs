@@ -48,6 +48,7 @@ fn project(dir: &Path) -> Project {
         margins: Margins { before: 1.0, after: 1.0 },
         scoreboard: Default::default(),
         result: Default::default(),
+        views: vec![],
     }
 }
 

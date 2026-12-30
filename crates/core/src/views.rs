@@ -26,7 +26,8 @@ pub struct Compared {
 /// Serves closer together than this are the same to the eye.
 const CLOSE: f64 = 0.6;
 /// Cameras further apart than this about a moment need a look.
-const APART: f64 = 2.0;
+const START_APART: f64 = 1.0;
+const END_APART: f64 = 2.0;
 /// This far above the threshold, a rally that only an extra camera saw is added.
 const SURE: f64 = 0.6;
 
@@ -102,7 +103,7 @@ pub fn join(main: &[Sighting], extra: &[Sighting], opposite: bool, covers: &dyn 
         }
         // A camera that lost the ball ends the rally too early.
         r.dead = r.dead.max(q.dead);
-        r.flagged = (r.flagged && q.flagged) || !sides || starts > APART || ends > APART;
+        r.flagged = (r.flagged && q.flagged) || !sides || starts > START_APART || ends > END_APART;
         a.score = a.score.max(b.score);
         r.confidence = Some((a.score / 3.0).min(1.0));
         a.alone &= b.alone;
