@@ -47,8 +47,8 @@ function complete(winners: (Side | null)[], start: Points, target: number): { po
 
 /** Points at which the teams change ends in a deciding set. */
 const CHANGE = 8;
-/** More rallies than this isn't a set to 15. */
-const LONG = 32;
+/** More rallies than this is no set to 15, even with some that the search made up. */
+const LONG = 40;
 
 interface Reading {
   winners: (Side | null)[];
@@ -77,7 +77,7 @@ function changes(rallies: Rally[], scored: Rally[], winners: (Side | null)[], st
 function longestBreak(rallies: Rally[], scored: Rally[], winners: (Side | null)[], start: Points): Reading | null {
   if (Math.max(...start) >= CHANGE) return null;
   const played = start[0] + start[1];
-  const breaks = scored.slice(0, -1).map((r, i) => ({ i, next: rallies[rallies.indexOf(r) + 1], pause: scored[i + 1].serve - r.dead }))
+  const breaks = scored.slice(0, -1).map((r, i) => ({ i, next: rallies[rallies.indexOf(r) + 1] })).map((b) => ({ ...b, pause: b.next.serve - scored[b.i].dead }))
     .filter(({ i }) => i + 1 + played >= CHANGE - 1 && i + 1 + played <= 2 * CHANGE);
   if (scored.length + played < 12 || !breaks.length) return null;
   const { i, next } = breaks.reduce((a, b) => (b.pause > a.pause ? b : a));

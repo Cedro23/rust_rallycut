@@ -3,7 +3,7 @@ import { board, cardAt, nearTeamAt, nearTeams } from "./board";
 import { setEndsChange, setTieBreak, swapEnds } from "./edit";
 import { endings } from "./events";
 import { scores } from "./score";
-import type { Match, Side } from "./types";
+import type { Match, Rally, Side } from "./types";
 
 const margins = { before: 2, after: 1.5 };
 function match(text: string): Match {
@@ -151,4 +151,22 @@ it("keeps a change of ends set by hand when the times of a rally move", () => {
   const set = setEndsChange(m, rally.serve);
   rally.serve -= 0.8;
   expect(scores(set)[2]!.changed).toBe(rally.id);
+});
+
+it("doesn't take the time of a rally without a point for a break", () => {
+  // Serves and breaks of a real tie-break: ends changed before rally 13, rally 15 was played again.
+  const sides = "FFNFFFFNNNFFNNFFFFFNNNFFFFNFF";
+  const breaks = [0, 18, 16, 17, 16, 15, 17, 17, 26, 18, 17, 17, 67, 15, 19, 53, 16, 16, 14, 14, 19, 59, 29, 18, 25, 53, 26, 16, 16];
+  const m = match(`${SET2}|${SET2}|${sides}`);
+  const set3 = m.rallies.slice(-sides.length);
+  let t = set3[0].serve;
+  set3.forEach((r, i) => { t += breaks[i]; r.serve = t; t += 8; r.dead = t; });
+  set3[14].noPoint = true;
+  expect(scores(m)[2]).toMatchObject({ points: [15, 13], final: true, changed: set3[12].id });
+  // Still right with any one rally missing or served from the other side, except around the change itself.
+  for (const r of set3.filter((_, i) => i < 11 || i > 14)) {
+    expect(scores({ ...m, rallies: m.rallies.filter((x) => x !== r) })[2]!.changed).toBe(set3[12].id);
+    const wrong = m.rallies.map((x): Rally => (x === r ? { ...x, serving: x.serving === "near" ? "far" : "near" } : x));
+    expect(scores({ ...m, rallies: wrong })[2]!.changed).toBe(set3[12].id);
+  }
 });
