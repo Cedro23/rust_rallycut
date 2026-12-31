@@ -105,6 +105,8 @@ export interface Job {
   progress: number;
   error: string | null;
   output: string | null;
+  /** How it went, such as how long it took and on what. */
+  note?: string | null;
 }
 /** A picture in which the user shows the ball. */
 export interface Moment {

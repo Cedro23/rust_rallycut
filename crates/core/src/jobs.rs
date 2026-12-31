@@ -28,11 +28,21 @@ pub struct Job {
     pub progress: f64,
     pub error: Option<String>,
     pub output: Option<String>,
+    /// How it went, such as how long it took and on what.
+    pub note: Option<String>,
     #[serde(skip)]
     cancel: Arc<AtomicBool>,
 }
 
-type Work = Box<dyn FnOnce(&AtomicBool, &(dyn Fn(f64) + Sync)) -> Result<String, String> + Send>;
+/// What a finished job leaves: its output, and a note on how it went.
+pub struct Done(pub String, pub Option<String>);
+impl From<String> for Done {
+    fn from(output: String) -> Self {
+        Done(output, None)
+    }
+}
+
+type Work = Box<dyn FnOnce(&AtomicBool, &(dyn Fn(f64) + Sync)) -> Result<Done, String> + Send>;
 
 pub struct Jobs {
     list: Arc<Mutex<Vec<Job>>>,
@@ -64,10 +74,11 @@ impl Default for Jobs {
                         .unwrap_or_else(|_| Err("Internal error".into()))
                 };
                 update(id, &|j| match &result {
-                    Ok(out) => {
+                    Ok(Done(out, note)) => {
                         j.status = Status::Done;
                         j.progress = 1.0;
                         j.output = Some(out.clone());
+                        j.note = note.clone();
                     }
                     Err(e) if e == CANCELLED => j.status = Status::Cancelled,
                     Err(e) => {
@@ -82,12 +93,12 @@ impl Default for Jobs {
 }
 
 impl Jobs {
-    pub fn add(
+    pub fn add<D: Into<Done>>(
         &self,
         kind: &str,
         target: &str,
         label: String,
-        work: impl FnOnce(&AtomicBool, &(dyn Fn(f64) + Sync)) -> Result<String, String> + Send + 'static,
+        work: impl FnOnce(&AtomicBool, &(dyn Fn(f64) + Sync)) -> Result<D, String> + Send + 'static,
     ) -> u64 {
         let mut list = self.list.lock().unwrap();
         // The same job asked for twice is only done once.
@@ -106,9 +117,10 @@ impl Jobs {
             progress: 0.0,
             error: None,
             output: None,
+            note: None,
             cancel: Arc::default(),
         });
-        let _ = self.queue.lock().unwrap().send((id, Box::new(work)));
+        let _ = self.queue.lock().unwrap().send((id, Box::new(move |c, p| work(c, p).map(Into::into))));
         id
     }
 

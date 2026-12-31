@@ -4,7 +4,7 @@ use crate::{
     ball,
     cues::{self, Cues},
     detect, export, ffmpeg,
-    jobs::Jobs,
+    jobs::{Done, Jobs},
     people, preview,
     project::{Court, Project, Rally, Source, View},
     net,
@@ -505,8 +505,11 @@ impl Service {
                 let name = a.project.find_match(&a.match_id)?.name.clone();
                 let target = a.match_id.clone();
                 reply(self.jobs.add("export", &target, format!("Export of {name}"), move |cancel, progress| {
-                    export::export(&a.project, &a.match_id, &a.out, a.keep_rate, &a.overlay, a.result.as_ref(), cancel, progress)?;
-                    Ok(a.out.to_string_lossy().into_owned())
+                    let start = std::time::Instant::now();
+                    let used = export::export(&a.project, &a.match_id, &a.out, a.keep_rate, &a.overlay, a.result.as_ref(), cancel, progress)?;
+                    let secs = start.elapsed().as_secs();
+                    let place = if used == ffmpeg::Encoder::X264 { "processor" } else { "graphics card" };
+                    Ok(Done(a.out.to_string_lossy().into_owned(), Some(format!("{}:{:02} on the {place}", secs / 60, secs % 60))))
                 }))
             }
             "savePicture" => {

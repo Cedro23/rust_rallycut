@@ -8,10 +8,58 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Mutex,
+    },
 };
 
 const AUDIO_RATE: f64 = 48_000.0;
+/// Clips made at the same time. One alone leaves most of the graphics card and the
+/// processor waiting. The processor's own encoder already uses all its cores.
+const AT_ONCE: usize = 4;
+const AT_ONCE_PROCESSOR: usize = 2;
+
+/// Runs all of them, a few at a time, each with the length of its video. The first failure stops the others.
+fn run_all(work: &[(Vec<String>, f64)], at_once: usize, cancel: &AtomicBool, progress: &(dyn Fn(f64) + Sync)) -> Result<(), String> {
+    let total = work.iter().map(|w| w.1).sum::<f64>().max(1e-6);
+    let next = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    let failed: Mutex<Option<String>> = Mutex::new(None);
+    let done = Mutex::new(vec![0.0; work.len()]);
+    std::thread::scope(|s| {
+        for _ in 0..at_once.min(work.len()) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= work.len() || stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                let (args, secs) = &work[i];
+                let tell = |x: f64| {
+                    if cancel.load(Ordering::Relaxed) {
+                        stop.store(true, Ordering::Relaxed);
+                    }
+                    let mut d = done.lock().unwrap();
+                    d[i] = x * secs;
+                    progress(d.iter().sum::<f64>() / total);
+                };
+                tell(0.0);
+                match ffmpeg::run(args, *secs, &stop, &tell) {
+                    Ok(()) => tell(1.0),
+                    Err(e) => {
+                        stop.store(true, Ordering::Relaxed);
+                        failed.lock().unwrap().get_or_insert(e);
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    if cancel.load(Ordering::Relaxed) {
+        return Err(ffmpeg::CANCELLED.into());
+    }
+    failed.into_inner().unwrap().map_or(Ok(()), Err)
+}
 
 #[derive(Debug, Serialize)]
 pub struct Chapters {
@@ -136,8 +184,8 @@ pub fn export(
     overlay: &Overlay,
     result: Option<&ResultScreen>,
     cancel: &AtomicBool,
-    progress: &dyn Fn(f64),
-) -> Result<(), String> {
+    progress: &(dyn Fn(f64) + Sync),
+) -> Result<ffmpeg::Encoder, String> {
     if p.sources.iter().any(|s| Path::new(&s.path) == out) {
         return Err("That would overwrite your original footage. Pick another name.".into());
     }
@@ -166,9 +214,8 @@ pub fn export(
 
     // The graphics card is tried first; if it refuses, every clip is redone on
     // the processor, because clips can only be joined when encoded the same way.
-    ffmpeg::with_fallback(|enc| {
-        let total = (plan.total() + result_frames) as f64;
-        let mut done = 0;
+    let used = ffmpeg::with_fallback(|enc| {
+        let mut work = Vec::new();
         let mut list = String::new();
         for (i, (piece, frames)) in plan.pieces.iter().enumerate() {
             let s = &p.sources[piece.source];
@@ -210,9 +257,7 @@ pub fn export(
             a.extend(["-c:a", "pcm_s16le", "-video_track_timescale"].map(String::from));
             a.push(if num < 1000 { num * 1000 } else { num }.to_string());
             a.push(tmp.0.join(&name).to_string_lossy().into_owned());
-            let before = done as f64;
-            ffmpeg::run(&a, secs, cancel, &|x| progress((before + x * *frames as f64) / total * 0.97))?;
-            done += frames;
+            work.push((a, secs));
             list.push_str(&format!("file '{name}'\n"));
         }
         if result.is_some() {
@@ -232,10 +277,10 @@ pub fn export(
             a.extend(["-c:a", "pcm_s16le", "-video_track_timescale"].map(String::from));
             a.push(if num < 1000 { num * 1000 } else { num }.to_string());
             a.push(tmp.0.join("result.mov").to_string_lossy().into_owned());
-            let before = done as f64;
-            ffmpeg::run(&a, secs, cancel, &|x| progress((before + x * result_frames as f64) / total * 0.97))?;
+            work.push((a, secs));
             list.push_str("file 'result.mov'\n");
         }
+        run_all(&work, if enc == ffmpeg::Encoder::X264 { AT_ONCE_PROCESSOR } else { AT_ONCE }, cancel, &|x| progress(x * 0.97))?;
         let list_path = tmp.0.join("list.txt");
         fs::write(&list_path, list).map_err(|e| e.to_string())?;
         let joined = tmp.0.join("joined.mp4");
@@ -249,5 +294,6 @@ pub fn export(
     if let Some(r) = result {
         save_picture(&r.thumbnail, &out.with_file_name(format!("{stem} thumbnail.jpg")))?;
     }
-    fs::write(out.with_extension("chapters.txt"), chapters_of(&plan).text).map_err(|e| e.to_string())
+    fs::write(out.with_extension("chapters.txt"), chapters_of(&plan).text).map_err(|e| e.to_string())?;
+    Ok(used)
 }

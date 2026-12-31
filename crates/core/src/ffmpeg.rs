@@ -223,12 +223,12 @@ pub fn decode_args() -> Vec<String> {
     if cfg!(windows) { vec!["-hwaccel".into(), "d3d11va".into()] } else { vec![] }
 }
 
-/// Tries the graphics card, then the processor if the card refuses the job.
-pub fn with_fallback(mut f: impl FnMut(Encoder) -> Result<(), String>) -> Result<(), String> {
+/// Tries the graphics card, then the processor if the card refuses the job. Tells which did it.
+pub fn with_fallback(mut f: impl FnMut(Encoder) -> Result<(), String>) -> Result<Encoder, String> {
     let best = best_encoder();
     match f(best) {
-        Err(e) if e != CANCELLED && best != Encoder::X264 => f(Encoder::X264),
-        r => r,
+        Err(e) if e != CANCELLED && best != Encoder::X264 => f(Encoder::X264).map(|_| Encoder::X264),
+        r => r.map(|_| best),
     }
 }
 
