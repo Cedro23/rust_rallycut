@@ -1,7 +1,7 @@
 // Talks to the Rust side: directly in the app, over HTTP in a browser during development.
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import type { Overlay } from "./board";
-import type { Detected, Job, Moment, Project, SightData, Source } from "./types";
+import type { Compared, Detected, Job, Moment, Project, SightData, Source } from "./types";
 
 const desktop = isTauri();
 
@@ -30,6 +30,10 @@ export const api = {
   detect: (projectPath: string, project: Project, matchId: string) => call<number>("detect", { projectPath, project, matchId, together: true }),
   detected: (projectPath: string, project: Project, matchId: string, threshold: number, together = false) =>
     call<Detected>("detected", { projectPath, project, matchId, threshold, together }),
+  /** Runs the new ball model on a match, only to compare it. */
+  tryBall: (projectPath: string, project: Project, matchId: string) => call<number>("tryBall", { projectPath, project, matchId }),
+  /** The current ball model and the new one. Empty until the new one was tried on this match. */
+  ballModels: (projectPath: string, project: Project, matchId: string, threshold: number) => call<Compared[]>("ballModels", { projectPath, project, matchId, threshold }),
   /** Finds out when an extra camera was recording. Its links are the output of the job. */
   sync: (projectPath: string, project: Project, view: string) => call<number>("sync", { projectPath, project, view }),
   sight: (projectPath: string, project: Project, matchId: string, from: number, to: number) =>

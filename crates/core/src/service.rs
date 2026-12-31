@@ -347,13 +347,16 @@ struct One {
     covers: Vec<[f64; 2]>,
 }
 fn one(a: &DetectArg, threshold: f64) -> Result<One, String> {
+    one_with(a, threshold, ball::Model::Current)
+}
+fn one_with(a: &DetectArg, threshold: f64, model: ball::Model) -> Result<One, String> {
     let m = a.project.find_match(&a.match_id)?;
     let cams = cameras(a)?;
     let cues = match_cues(a, &cams)?;
     let with = cues.clone().unwrap_or_default();
     let mut out = One { rallies: vec![], ready: with.ready.iter().filter(|r| with.sure(r)).map(|r| r.to).collect(), cues: cues.is_some(), thumbs: vec![], covers: vec![] };
     for (s, preview, from, to, offset) in parts(a)? {
-        let (t0, frames, pictures) = detect::gather(&s, &preview, from, to).ok_or("The search hasn't finished for this match.")?;
+        let (t0, frames, pictures) = detect::gather_from(&s, &preview, model, from, to).ok_or("The search hasn't finished for this match.")?;
         out.covers.push([from + offset, to + offset]);
         out.thumbs.extend(pictures.into_iter().map(|(t, p)| (t + offset, p)).filter(|(t, _)| (m.start - 15.0..m.end).contains(t)));
         let local: Vec<_> = cams.iter().map(|(t, c)| (t - offset - t0, c.clone())).collect();
@@ -531,6 +534,28 @@ impl Service {
             }
             "detected" => reply(detected(&parse(args)?)?),
             "sight" => reply(sight(&parse(args)?)?),
+            // The new ball model on a match that was searched before. Only for comparing.
+            "tryBall" => {
+                let a: DetectArg = parse::<DetectArg>(args)?.seen_from(None);
+                let work: Vec<_> = parts(&a)?.into_iter().map(|(s, p, from, to, _)| (s, p, from, to)).collect();
+                let name = a.project.find_match(&a.match_id)?.name.clone();
+                reply(self.jobs.add("tryball", &a.match_id, format!("Trying the new ball model on {name}"), move |cancel, progress| {
+                    ball::track(&work, ball::Model::New, cancel, progress)?;
+                    Ok(String::new())
+                }))
+            }
+            // The current model and the new one, or nothing if it hasn't been tried on this match.
+            "ballModels" => {
+                let a: DetectArg = parse::<DetectArg>(args)?.seen_from(None);
+                let marked = &a.project.find_match(&a.match_id)?.rallies;
+                let threshold = a.threshold.unwrap_or(detect::DEFAULT_THRESHOLD);
+                let row = |name: &str, model| -> Result<Compared, String> {
+                    let r: Vec<Rally> = one_with(&a, threshold, model)?.rallies.into_iter().map(|s| s.rally).collect();
+                    Ok(Compared { name: name.into(), rallies: r.len(), stats: (!marked.is_empty()).then(|| detect::compare(&r, marked)) })
+                };
+                let tried = parts(&a)?.iter().all(|(s, p, from, to, _)| ball::chunks(s, *from, *to).all(|i| ball::load_from(p, ball::Model::New, i).is_some()));
+                reply(if tried { vec![row("Current model", ball::Model::Current)?, row("New model", ball::Model::New)?] } else { vec![] })
+            }
             // The links come back as the output of the job.
             "sync" => {
                 let a: SyncArg = parse(args)?;

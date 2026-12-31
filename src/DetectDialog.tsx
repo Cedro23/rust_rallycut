@@ -3,16 +3,29 @@ import { api, message, pick, showInFolder } from "./api";
 import { version } from "../package.json";
 import { clock, describe, newOnly } from "./edit";
 import { Icon, IconButton } from "./Icons";
-import type { Detected, Job, Match, Project, Rally } from "./types";
+import type { Compared, Detected, Job, Match, Project, Rally } from "./types";
 
 const DEFAULT = 1;
 
+function Comparison({ of, rows }: { of: string; rows: Compared[] }) {
+  return (
+    <table className="compare">
+      <thead><tr><th>{of}</th><th>Found</th><th>Not in your list</th><th>Start off by</th><th>End off by</th></tr></thead>
+      <tbody>
+        {rows.map((c, i) => <tr key={i}><th>{c.name}</th><td>{c.stats!.found} of {c.stats!.compared}</td><td>{c.stats!.extra.length}</td><td>{c.stats!.startError.toFixed(2)} s</td><td>{c.stats!.endError.toFixed(2)} s</td></tr>)}
+      </tbody>
+    </table>
+  );
+}
+
 /** Searches a match for rallies, shows how reliable the result is, and lets the user take it. */
-export function DetectDialog({ path, project, match, job, details, onMarkCourt, onStarted, onUse, onAdd, onGo, onClose }: {
+export function DetectDialog({ path, project, match, job, trial, details, onMarkCourt, onStarted, onUse, onAdd, onGo, onClose }: {
   path: string;
   project: Project;
   match: Match;
   job: Job | undefined;
+  /** The new ball model, running on this match. */
+  trial: Job | undefined;
   /** Open on the comparison and report. */
   details: boolean;
   onMarkCourt: () => void;
@@ -28,6 +41,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
   const [together, setTogether] = useState(false);
   const [alone, setAlone] = useState<Detected | null>(null);
   const [joined, setJoined] = useState<Detected | null>(null);
+  const [models, setModels] = useState<Compared[]>([]);
   const [error, setError] = useState("");
   const [shared, setShared] = useState("");
   const [savedTo, setSavedTo] = useState("");
@@ -49,6 +63,15 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
     return () => { current = false; clearTimeout(id); };
   }, [busy, threshold, path, project, match.id]);
 
+  const trying = trial?.status === "running" || trial?.status === "queued";
+  useEffect(() => {
+    if (busy || trying) return;
+    let current = true;
+    api.ballModels(path, project, match.id, threshold).then((m) => current && setModels(m), () => current && setModels([]));
+    return () => { current = false; };
+  }, [busy, trying, threshold, path, project, match.id]);
+  const tryBall = () => api.tryBall(path, project, match.id).then(onStarted, (e) => setError(message(e)));
+
   const start = async () => {
     try {
       await api.detect(path, project, match.id);
@@ -58,7 +81,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
       setError(message(e));
     }
   };
-  const copy = () => navigator.clipboard.writeText(describe(match, result!, threshold, version, joined))
+  const copy = () => navigator.clipboard.writeText(describe(match, result!, threshold, version, joined, models))
     .then(() => { setSavedTo(""); setShared("Results copied."); }, () => setError("Couldn't copy the results."));
   const saveReport = async () => {
     const name = (match.name || "match").replace(/[<>:"/\\|?*]/g, "-");
@@ -66,7 +89,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
     if (!out) return;
     if (!/\.zip$/i.test(out)) out += ".zip";
     try {
-      await api.report(path, project, match.id, describe(match, result!, threshold, version, joined), out);
+      await api.report(path, project, match.id, describe(match, result!, threshold, version, joined, models), out);
       setSavedTo(out);
     } catch (e) {
       setError(message(e));
@@ -202,14 +225,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
             <>
               <div className="body">
                 {trouble}
-                {helped && joined!.compared[0].stats && (
-                  <table className="compare">
-                    <thead><tr><th>Camera</th><th>Found</th><th>Not in your list</th><th>Start off by</th><th>End off by</th></tr></thead>
-                    <tbody>
-                      {joined!.compared.map((c, i) => <tr key={i}><th>{c.name}</th><td>{c.stats!.found} of {c.stats!.compared}</td><td>{c.stats!.extra.length}</td><td>{c.stats!.startError.toFixed(2)} s</td><td>{c.stats!.endError.toFixed(2)} s</td></tr>)}
-                    </tbody>
-                  </table>
-                )}
+                {helped && joined!.compared[0].stats && <Comparison of="Camera" rows={joined!.compared} />}
                 {s ? (
                   <>
                     <p>{helped && <strong>{together ? "All cameras. " : "Main camera. "}</strong>}How the search compares with the {plural(s.compared)} in your list. Correct your list first: any mistake in it counts against the search.</p>
@@ -224,6 +240,14 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
                     </table>
                   </>
                 ) : <p>Once this match has rallies that you've checked, this page shows how well the search did.</p>}
+                {s && (
+                  <section className="trial">
+                    <h3>New ball model</h3>
+                    {models.length ? <Comparison of="Main camera" rows={models} />
+                      : trying ? <p role="status">{trial!.status === "queued" ? "Waiting for other work to finish." : `Following the ball again: ${Math.floor(trial!.progress * 100)}%`} <button className="link" onClick={() => api.cancel(trial!.id)}>Stop</button></p>
+                      : <><p>It learned from the balls you clicked. Try it on a match that you've corrected to see if it does better. Your rallies don't change.</p><button onClick={tryBall}>Try it on this match</button></>}
+                  </section>
+                )}
                 <p className="hint" role="status">{savedTo ? <>Report saved: <button className="link path" title="Show it in the file explorer" onClick={() => showInFolder(savedTo).catch(() => setError("Couldn't open the folder. The report may have been moved."))}>{savedTo}</button></> : shared || "Share the report to help improve the search. It has times, names, and ball and player positions, but no video or sound."}</p>
                 {error && <p className="notice" role="alert">{error}</p>}
               </div>

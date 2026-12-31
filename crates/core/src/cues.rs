@@ -209,7 +209,7 @@ pub fn search(parts: &[Part], cancel: &AtomicBool, progress: &(dyn Fn(f64) + Syn
     // Following the ball takes about twice as long as the rest.
     let balls = work.iter().map(|(s, p, from, to)| ball::chunks(s, *from, *to).filter(|i| ball::load(p, *i).is_none()).count()).sum::<usize>() as f64;
     let share = 2.0 * balls / (2.0 * balls + todo.len().max(1) as f64);
-    ball::track(&work, cancel, &|p| progress(p * share))?;
+    ball::track(&work, ball::Model::Current, cancel, &|p| progress(p * share))?;
 
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let failed = Mutex::new(None);

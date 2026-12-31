@@ -413,3 +413,4 @@ canvas.export-picture { display: block; }
 .compare th, .compare td { text-align: right; font-variant-numeric: tabular-nums; }
 .compare th:first-child { text-align: left; }
 .compare tr:last-child { font-weight: 600; }
+.trial { display: grid; gap: 8px; justify-items: start; border-top: 1px solid var(--line); padding-top: 12px; }

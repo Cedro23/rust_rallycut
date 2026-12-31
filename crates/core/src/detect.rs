@@ -1076,11 +1076,14 @@ pub fn moved(thumbs: &[(f64, Vec<u8>)], court_from: f64) -> Option<f64> {
 /// Frames and thumbnails of a stretch of a file, from the stored chunks.
 /// Returns the time of the first frame too.
 pub fn gather(source: &crate::project::Source, preview: &std::path::Path, from: f64, to: f64) -> Option<(f64, Vec<Frame>, Vec<(f64, Vec<u8>)>)> {
+    gather_from(source, preview, ball::Model::Current, from, to)
+}
+pub fn gather_from(source: &crate::project::Source, preview: &std::path::Path, model: ball::Model, from: f64, to: f64) -> Option<(f64, Vec<Frame>, Vec<(f64, Vec<u8>)>)> {
     let fps = ball::fps(source);
     let (first, last) = ((from.max(0.0) * fps) as usize, (to * fps).ceil() as usize);
     let (mut frames, mut thumbs) = (Vec::new(), Vec::new());
     for i in ball::chunks(source, from, to) {
-        let c = ball::load(preview, i)?;
+        let c = ball::load_from(preview, model, i)?;
         let base = i * ball::CHUNK;
         frames.extend(c.frames.into_iter().enumerate().filter(|(f, _)| (first..last).contains(&(base + f))).map(|(_, f)| f));
         thumbs.extend(c.thumbs.into_iter().enumerate().map(|(k, t)| ((base + k * ball::THUMB_EVERY) as f64 / fps, t)));

@@ -54,8 +54,32 @@ pub fn fps(s: &Source) -> f64 {
     n as f64 / d as f64
 }
 
-fn chunk_path(preview: &Path, i: usize) -> PathBuf {
-    preview.with_extension("ball").join(format!("{i:05}.bin"))
+/// Which network follows the ball. Searches use the current one. The new one can be
+/// compared with it on corrected matches, before it takes over.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Model {
+    #[default]
+    Current,
+    New,
+}
+impl Model {
+    /// Ending of the folder with its results.
+    pub fn folder(self) -> &'static str {
+        match self {
+            Model::Current => "ball",
+            Model::New => "newball",
+        }
+    }
+    fn net(self) -> &'static net::Net {
+        match self {
+            Model::Current => &net::BALL,
+            Model::New => &net::NEW_BALL,
+        }
+    }
+}
+
+fn chunk_path(preview: &Path, model: Model, i: usize) -> PathBuf {
+    preview.with_extension(model.folder()).join(format!("{i:05}.bin"))
 }
 
 /// Chunks covering `from..to` seconds of the file.
@@ -66,7 +90,10 @@ pub fn chunks(s: &Source, from: f64, to: f64) -> std::ops::Range<usize> {
 }
 
 pub fn load(preview: &Path, i: usize) -> Option<Chunk> {
-    let b = fs::read(chunk_path(preview, i)).ok()?;
+    load_from(preview, Model::Current, i)
+}
+pub fn load_from(preview: &Path, model: Model, i: usize) -> Option<Chunk> {
+    let b = fs::read(chunk_path(preview, model, i)).ok()?;
     let count = |at: usize| Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize);
     let (n, t) = (count(0)?, count(4)?);
     let (size, thumb) = (CANDIDATES * 16, THUMB_W * THUMB_H);
@@ -148,7 +175,7 @@ fn thumbnail(frame: &[u8]) -> Vec<u8> {
     out
 }
 
-fn process(s: &Source, preview: &Path, i: usize, cancel: &AtomicBool, tick: &dyn Fn()) -> Result<(), String> {
+fn process(s: &Source, preview: &Path, model: Model, i: usize, cancel: &AtomicBool, tick: &dyn Fn()) -> Result<(), String> {
     let (num, den) = rate(s);
     let start = (i * CHUNK) as f64 / fps(s);
     let args = [
@@ -175,25 +202,25 @@ fn process(s: &Source, preview: &Path, i: usize, cancel: &AtomicBool, tick: &dyn
         while input.len() < CLIP * W * H {
             input.extend_from_within((n - 1) * W * H..n * W * H);
         }
-        let out = net::BALL.run(&input)?;
+        let out = model.net().run(&input)?;
         for grid in out.chunks(4 * ROWS * COLS).take(n) {
             chunk.frames.push(candidates(grid));
         }
         tick();
         Ok(())
     })?;
-    store(&chunk_path(preview, i), &chunk)
+    store(&chunk_path(preview, model, i), &chunk)
 }
 
 /// Looks for the ball in the given parts of the previews, several chunks at a time.
-pub fn track(parts: &[(Source, PathBuf, f64, f64)], cancel: &AtomicBool, progress: &(dyn Fn(f64) + Sync)) -> Result<(), String> {
+pub fn track(parts: &[(Source, PathBuf, f64, f64)], model: Model, cancel: &AtomicBool, progress: &(dyn Fn(f64) + Sync)) -> Result<(), String> {
     let mut todo = Vec::new();
     let mut total = 0;
     for (s, preview, from, to) in parts {
-        fs::create_dir_all(preview.with_extension("ball")).map_err(|e| e.to_string())?;
+        fs::create_dir_all(preview.with_extension(model.folder())).map_err(|e| e.to_string())?;
         for i in chunks(s, *from, *to) {
             total += 1;
-            if load(preview, i).is_none() {
+            if load_from(preview, model, i).is_none() {
                 todo.push((s, preview, i));
             }
         }
@@ -201,7 +228,7 @@ pub fn track(parts: &[(Source, PathBuf, f64, f64)], cancel: &AtomicBool, progres
     if todo.is_empty() {
         return Ok(());
     }
-    net::BALL.prepare()?;
+    model.net().prepare()?;
     let next = AtomicUsize::new(0);
     let clips = AtomicUsize::new(0);
     let error = Mutex::new(None);
@@ -221,7 +248,7 @@ pub fn track(parts: &[(Source, PathBuf, f64, f64)], cancel: &AtomicBool, progres
                     let done = ready as f64 + clips.fetch_add(1, Ordering::Relaxed) as f64 / per_chunk as f64;
                     report.lock().unwrap()((done / total as f64).min(1.0));
                 };
-                if let Err(e) = process(s, preview, *i, cancel, &tick) {
+                if let Err(e) = process(s, preview, model, *i, cancel, &tick) {
                     failed.store(true, Ordering::Relaxed);
                     error.lock().unwrap().get_or_insert(e);
                     return;

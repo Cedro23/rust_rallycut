@@ -98,7 +98,7 @@ export interface Project {
 }
 export interface Job {
   id: number;
-  kind: "preview" | "export" | "detect" | "sync";
+  kind: "preview" | "export" | "detect" | "sync" | "tryball";
   target: string;
   label: string;
   status: "queued" | "running" | "done" | "failed" | "cancelled";
@@ -128,6 +128,8 @@ export interface Stats {
   worstStart: number;
   worstEnd: number;
 }
+/** One way to search, and how it does against the rallies in the match. */
+export interface Compared { name: string; rallies: number; stats: Stats | null }
 export interface Detected {
   rallies: Rally[];
   stats: Stats | null;
@@ -137,7 +139,7 @@ export interface Detected {
   /** The teams were ready to play, but no rally was found. */
   waiting: number[];
   /** The main camera alone, each extra one alone, and all together. Empty with one camera. */
-  compared: { name: string; rallies: number; stats: Stats | null }[];
+  compared: Compared[];
   /** What is wrong with an extra camera: its name, and the problem. */
   missing: [string, string][];
 }

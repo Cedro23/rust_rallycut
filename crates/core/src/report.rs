@@ -36,6 +36,11 @@ pub fn save(out: &Path, text: &str, project: &Project, match_id: &str, parts: &[
                 chunk.thumbs.clear();
                 zip.start_file(format!("match_previews/{}.ball/{i:05}.bin", s.id), options)?;
                 zip.write_all(&ball::encode(&chunk))?;
+                if let Some(mut chunk) = ball::load_from(preview, ball::Model::New, i) {
+                    chunk.thumbs.clear();
+                    zip.start_file(format!("match_previews/{}.newball/{i:05}.bin", s.id), options)?;
+                    zip.write_all(&ball::encode(&chunk))?;
+                }
             }
             // Where people stood and when it whistled. Missing for matches searched by an older version.
             for i in people::chunks(s, *from, *to) {
