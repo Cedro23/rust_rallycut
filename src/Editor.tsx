@@ -658,7 +658,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
             <div key={j.id} className={j.status}>
               <span>{j.label}</span>
               {j.status === "running" && <progress value={j.progress} aria-label={j.label} />}
-              <small>{j.status === "running" ? `${Math.floor(j.progress * 100)}%` : j.status === "queued" ? "Waiting" : j.status === "done" ? (j.kind === "detect" ? `Done${j.output ? ` in ${j.output}` : ""}. Open Find rallies to see the result.` : j.kind === "tryball" ? "Done. Open Search accuracy to see the result." : <>Done{j.note && ` in ${j.note}`}: <button className="link path" title="Show it in the file explorer" onClick={() => showInFolder(j.output!).catch(() => setNote("Couldn't open the folder. The video may have been moved."))}>{j.output}</button></>) : j.error}</small>
+              <small>{j.status === "running" ? `${Math.floor(j.progress * 100)}%` : j.status === "queued" ? "Waiting" : j.status === "done" ? (j.kind === "detect" ? `Done${j.output ? ` in ${j.output}` : ""}. Open Find rallies to see the result.` : <>Done{j.note && ` in ${j.note}`}: <button className="link path" title="Show it in the file explorer" onClick={() => showInFolder(j.output!).catch(() => setNote("Couldn't open the folder. The video may have been moved."))}>{j.output}</button></>) : j.error}</small>
               {j.status === "running" || j.status === "queued"
                 ? <button className="link" onClick={() => api.cancel(j.id).then(refresh)}>Stop</button>
                 : <button className="link" onClick={() => setHidden((h) => [...h, j.id])}>Dismiss</button>}
@@ -668,7 +668,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
       )}
 
       {teaching && match && <Teach path={path} project={project} match={match} onClose={() => setTeaching(false)} />}
-      {dialog === "speed" && <CardDialog searching={jobs.some((j) => (j.kind === "detect" || j.kind === "tryball") && (j.status === "running" || j.status === "queued"))} onClose={() => setDialog(null)} />}
+      {dialog === "speed" && <CardDialog searching={jobs.some((j) => j.kind === "detect" && (j.status === "running" || j.status === "queued"))} onClose={() => setDialog(null)} />}
       {dialog === "shortcuts" && (
         <Dialog title="Keyboard shortcuts" onClose={() => setDialog(null)}>
           <dl>{KEYS.map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>
@@ -694,7 +694,6 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
       )}
       {detecting && match && (
         <DetectDialog path={path} project={project} match={match} job={jobs.findLast((j) => j.kind === "detect" && j.target === match.id)}
-          trial={jobs.findLast((j) => j.kind === "tryball" && j.target === match.id)}
           details={detecting === "details"} onMarkCourt={markCourt}
           onStarted={refresh} onUse={(r) => { setMatch(edit.useDetected(match, r)); setRallyId(null); }} onAdd={(r) => setMatch(edit.addDetected(match, r))} onGo={seek} onClose={() => setDetecting(false)} />
       )}

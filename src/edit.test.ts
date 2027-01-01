@@ -66,7 +66,7 @@ it("knows which rally is on screen", () => {
 it("describes a result with times from the start of the match", () => {
   const m = { ...withRallies([75, 80]), name: "Match 1", start: 10 };
   const stats = { compared: 1, found: 0, missed: [75], extra: [], startError: 0, endError: 0, worstStart: 0, worstEnd: 0 };
-  const text = e.describe(m, { rallies: [], stats, cameraMoved: [], cues: false, waiting: [], compared: [], missing: [] }, 1, "0");
+  const text = e.describe(m, { rallies: [], stats, cameraMoved: [], cues: false, waiting: [], compared: [], missing: [], bothModels: true }, 1, "0");
   expect(text).toContain("Missed: 1:05.0\nNot in the list: none");
 });
 

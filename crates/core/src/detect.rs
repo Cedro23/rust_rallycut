@@ -1076,7 +1076,7 @@ pub fn moved(thumbs: &[(f64, Vec<u8>)], court_from: f64) -> Option<f64> {
 /// Frames and thumbnails of a stretch of a file, from the stored chunks.
 /// Returns the time of the first frame too.
 pub fn gather(source: &crate::project::Source, preview: &std::path::Path, from: f64, to: f64) -> Option<(f64, Vec<Frame>, Vec<(f64, Vec<u8>)>)> {
-    gather_from(source, preview, ball::Model::Current, from, to)
+    gather_from(source, preview, ball::Model::First, from, to)
 }
 pub fn gather_from(source: &crate::project::Source, preview: &std::path::Path, model: ball::Model, from: f64, to: f64) -> Option<(f64, Vec<Frame>, Vec<(f64, Vec<u8>)>)> {
     let fps = ball::fps(source);

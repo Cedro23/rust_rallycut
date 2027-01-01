@@ -30,8 +30,8 @@ pub struct Net {
 }
 
 pub static BALL: Net = Net::new("ball", include_bytes!("../models/ball.onnx"), [1, 9, 576, 1024]);
-/// The one above, trained further on clicked pictures. On trial: see `ball::Model`.
-pub static NEW_BALL: Net = Net::new("new ball", include_bytes!("../models/ball_new.onnx"), [1, 9, 576, 1024]);
+/// The one above, trained further on clicked pictures. See `ball::Model`.
+pub static SECOND_BALL: Net = Net::new("second ball", include_bytes!("../models/ball_new.onnx"), [1, 9, 576, 1024]);
 pub static PEOPLE: Net = Net::new("people", include_bytes!("../models/people.onnx"), [1, 3, 416, 416]);
 
 /// The user's choice. The card is still only used if it works and is faster.
@@ -386,7 +386,7 @@ mod tests {
         } else {
             assert_eq!(PEOPLE.processor().err(), None);
             assert_eq!(BALL.processor().err(), None);
-            assert_eq!(NEW_BALL.processor().err(), None);
+            assert_eq!(SECOND_BALL.processor().err(), None);
         }
         assert_eq!(PEOPLE.run(&PEOPLE.example(0)).unwrap().len(), 3549 * 85);
     }

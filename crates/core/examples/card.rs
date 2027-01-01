@@ -18,7 +18,7 @@ fn main() {
         let preview = dir.join("v.mp4");
         std::fs::copy(&video, &preview).unwrap();
         let start = std::time::Instant::now();
-        ball::track(&[(s.clone(), preview.clone(), 0.0, 1.0)], ball::Model::Current, &AtomicBool::new(false), &|_| {}).unwrap();
+        ball::track(&[(s.clone(), preview.clone(), 0.0, 1.0)], ball::Model::First, &AtomicBool::new(false), &|_| {}).unwrap();
         println!("card {card}: {:.1} s", start.elapsed().as_secs_f64());
         found.push(ball::load(&preview, 0).unwrap());
     }

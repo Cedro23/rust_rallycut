@@ -54,26 +54,26 @@ pub fn fps(s: &Source) -> f64 {
     n as f64 / d as f64
 }
 
-/// Which network follows the ball. Searches use the current one. The new one can be
-/// compared with it on corrected matches, before it takes over.
+/// Two networks follow the ball. The second one learned from pictures that were clicked in
+/// `teach`. They make different mistakes, so a rally that both see is rarely a false one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Model {
     #[default]
-    Current,
-    New,
+    First,
+    Second,
 }
 impl Model {
     /// Ending of the folder with its results.
     pub fn folder(self) -> &'static str {
         match self {
-            Model::Current => "ball",
-            Model::New => "newball",
+            Model::First => "ball",
+            Model::Second => "newball",
         }
     }
     fn net(self) -> &'static net::Net {
         match self {
-            Model::Current => &net::BALL,
-            Model::New => &net::NEW_BALL,
+            Model::First => &net::BALL,
+            Model::Second => &net::SECOND_BALL,
         }
     }
 }
@@ -90,7 +90,7 @@ pub fn chunks(s: &Source, from: f64, to: f64) -> std::ops::Range<usize> {
 }
 
 pub fn load(preview: &Path, i: usize) -> Option<Chunk> {
-    load_from(preview, Model::Current, i)
+    load_from(preview, Model::First, i)
 }
 pub fn load_from(preview: &Path, model: Model, i: usize) -> Option<Chunk> {
     let b = fs::read(chunk_path(preview, model, i)).ok()?;

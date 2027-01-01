@@ -98,7 +98,7 @@ export interface Project {
 }
 export interface Job {
   id: number;
-  kind: "preview" | "export" | "detect" | "sync" | "tryball";
+  kind: "preview" | "export" | "detect" | "sync";
   target: string;
   label: string;
   status: "queued" | "running" | "done" | "failed" | "cancelled";
@@ -134,6 +134,8 @@ export interface Detected {
   rallies: Rally[];
   stats: Stats | null;
   cameraMoved: number[];
+  /** Both ball models were used. False for matches searched by an older version. */
+  bothModels: boolean;
   /** People and whistles were used too. False for matches searched by an older version. */
   cues: boolean;
   /** The teams were ready to play, but no rally was found. */

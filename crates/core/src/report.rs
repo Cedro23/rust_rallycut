@@ -36,7 +36,7 @@ pub fn save(out: &Path, text: &str, project: &Project, match_id: &str, parts: &[
                 chunk.thumbs.clear();
                 zip.start_file(format!("match_previews/{}.ball/{i:05}.bin", s.id), options)?;
                 zip.write_all(&ball::encode(&chunk))?;
-                if let Some(mut chunk) = ball::load_from(preview, ball::Model::New, i) {
+                if let Some(mut chunk) = ball::load_from(preview, ball::Model::Second, i) {
                     chunk.thumbs.clear();
                     zip.start_file(format!("match_previews/{}.newball/{i:05}.bin", s.id), options)?;
                     zip.write_all(&ball::encode(&chunk))?;

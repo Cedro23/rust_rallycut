@@ -207,9 +207,12 @@ pub fn search(parts: &[Part], cancel: &AtomicBool, progress: &(dyn Fn(f64) + Syn
     }
     let work: Vec<_> = parts.iter().map(|(s, p, from, to, _)| (s.clone(), p.clone(), *from, *to)).collect();
     // Following the ball takes about twice as long as the rest.
-    let balls = work.iter().map(|(s, p, from, to)| ball::chunks(s, *from, *to).filter(|i| ball::load(p, *i).is_none()).count()).sum::<usize>() as f64;
+    const MODELS: [ball::Model; 2] = [ball::Model::First, ball::Model::Second];
+    let balls = MODELS.iter().flat_map(|model| work.iter().map(|(s, p, from, to)| ball::chunks(s, *from, *to).filter(|i| ball::load_from(p, *model, *i).is_none()).count())).sum::<usize>() as f64;
     let share = 2.0 * balls / (2.0 * balls + todo.len().max(1) as f64);
-    ball::track(&work, ball::Model::Current, cancel, &|p| progress(p * share))?;
+    for (k, model) in MODELS.into_iter().enumerate() {
+        ball::track(&work, model, cancel, &|p| progress((k as f64 + p) / 2.0 * share))?;
+    }
 
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let failed = Mutex::new(None);

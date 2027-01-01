@@ -130,6 +130,56 @@ pub fn join(main: &[Sighting], extra: &[Sighting], opposite: bool, covers: &dyn 
     out
 }
 
+/// Above this, a rally counts even if only the first ball model saw it, times the threshold.
+const ALONE_FIRST: f64 = 2.7;
+/// The same for the second model.
+const ALONE_SECOND: f64 = 2.25;
+/// How much earlier the other model may have seen the serve.
+const LATE: f64 = 4.0;
+
+/// Puts together what one camera found with each of the two ball models.
+pub fn agree(first: &[Sighting], second: &[Sighting], threshold: f64) -> Vec<Sighting> {
+    let meets = |a: &Rally, b: &Rally| overlap(a, b) > 0.3;
+    let mut out: Vec<Sighting> = Vec::new();
+    for (i, a) in first.iter().enumerate() {
+        let mut a = a.clone();
+        let best = second.iter().filter(|b| meets(&a.rally, &b.rally)).max_by(|x, y| overlap(&a.rally, &x.rally).total_cmp(&overlap(&a.rally, &y.rally)));
+        let Some(b) = best else {
+            if a.score >= ALONE_FIRST * threshold.min(1.1) {
+                a.rally.flagged = true;
+                out.push(a);
+            }
+            continue;
+        };
+        // One of them often misses the serve and only sees the ball after it.
+        let early = a.rally.serve - b.rally.serve;
+        let free = i == 0 || first[i - 1].rally.dead < b.rally.serve;
+        if (CLOSE..LATE).contains(&early) && free {
+            (a.rally.serve, a.rally.serving) = (b.rally.serve, b.rally.serving);
+        }
+        // The first lost the ball in the middle of a rally, and the second didn't.
+        if let Some(last) = out.last_mut() {
+            let whole = second.iter().any(|b| b.score >= ALONE_FIRST && b.rally.serve < last.rally.serve + 1.0 && meets(&b.rally, &last.rally) && meets(&b.rally, &a.rally));
+            if whole {
+                last.rally.dead = a.rally.dead;
+                last.rally.flagged = true;
+                continue;
+            }
+        }
+        out.push(a);
+    }
+    for b in second {
+        if b.score >= ALONE_SECOND * threshold.min(1.1) && !first.iter().any(|a| overlap(&a.rally, &b.rally) > -1.0) {
+            let mut b = b.clone();
+            b.rally.id.insert(0, 'b');
+            b.rally.flagged = true;
+            out.push(b);
+        }
+    }
+    out.sort_by(|a, b| a.rally.serve.total_cmp(&b.rally.serve));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +203,22 @@ mod tests {
             (10.0, 18.0, Far, false), (40.0, 50.3, Far, true), (70.0, 79.0, Near, true), (100.0, 103.0, Near, true),
             // Only the other camera saw this one. The unsure one after it is left out.
             (130.0, 138.0, Far, true),
+        ]);
+    }
+
+    #[test]
+    fn both_ball_models_correct_each_other() {
+        let first = [seen(10.0, 18.0, Far, 2.5), seen(33.0, 40.0, Near, 2.5), seen(50.0, 52.0, Far, 1.5), seen(70.0, 78.0, Far, 3.0), seen(100.0, 104.0, Near, 2.9), seen(108.0, 115.0, Far, 2.9)];
+        let second = [seen(10.1, 18.5, Far, 2.4), seen(30.0, 40.0, Far, 2.5), seen(85.0, 90.0, Near, 2.4), seen(93.0, 95.0, Near, 1.3), seen(100.0, 115.2, Near, 3.0)];
+        let out: Vec<_> = agree(&first, &second, 1.0).iter().map(|s| (s.rally.serve, s.rally.dead, s.rally.serving.unwrap(), s.rally.flagged)).collect();
+        assert_eq!(out, [
+            (10.0, 18.0, Far, false),
+            // Seen from the serve on by the second only.
+            (30.0, 40.0, Far, false),
+            // The doubtful one at 50 is gone. A clear one stays, whoever saw it.
+            (70.0, 78.0, Far, true), (85.0, 90.0, Near, true),
+            // One rally, which the first had cut in two.
+            (100.0, 115.0, Near, true),
         ]);
     }
 

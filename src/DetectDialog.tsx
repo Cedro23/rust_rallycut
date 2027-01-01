@@ -19,13 +19,11 @@ function Comparison({ of, rows }: { of: string; rows: Compared[] }) {
 }
 
 /** Searches a match for rallies, shows how reliable the result is, and lets the user take it. */
-export function DetectDialog({ path, project, match, job, trial, details, onMarkCourt, onStarted, onUse, onAdd, onGo, onClose }: {
+export function DetectDialog({ path, project, match, job, details, onMarkCourt, onStarted, onUse, onAdd, onGo, onClose }: {
   path: string;
   project: Project;
   match: Match;
   job: Job | undefined;
-  /** The new ball model, running on this match. */
-  trial: Job | undefined;
   /** Open on the comparison and report. */
   details: boolean;
   onMarkCourt: () => void;
@@ -63,14 +61,12 @@ export function DetectDialog({ path, project, match, job, trial, details, onMark
     return () => { current = false; clearTimeout(id); };
   }, [busy, threshold, path, project, match.id]);
 
-  const trying = trial?.status === "running" || trial?.status === "queued";
   useEffect(() => {
-    if (busy || trying) return;
+    if (busy) return;
     let current = true;
     api.ballModels(path, project, match.id, threshold).then((m) => current && setModels(m), () => current && setModels([]));
     return () => { current = false; };
-  }, [busy, trying, threshold, path, project, match.id]);
-  const tryBall = () => api.tryBall(path, project, match.id).then(onStarted, (e) => setError(message(e)));
+  }, [busy, threshold, path, project, match.id]);
 
   const start = async () => {
     try {
@@ -105,6 +101,9 @@ export function DetectDialog({ path, project, match, job, trial, details, onMark
   const trouble = joined && joined.missing.length > 0 && (
     <p className="notice">{joined.missing.map(([name, why]) => <span key={name + why}>{name}: {/hasn't finished/.test(why) ? "not searched yet." : why} </span>)}
       {unsearched && <button className="link" onClick={start}>Search it now</button>}</p>
+  );
+  const older = result && !(result.cues && result.bothModels) && (
+    <p className="notice">This match was searched by an older version. Searching again with {result.cues ? "a second ball model" : "the players, the whistles and a second ball model"} finds more. Your rallies don't change. <button className="link" onClick={start}>Search again</button></p>
   );
   const s = result?.stats;
   const fresh = result && match.rallies.length ? newOnly(match, result.rallies).length : 0;
@@ -194,9 +193,7 @@ export function DetectDialog({ path, project, match, job, trial, details, onMark
                   <input type="range" min={0.3} max={1.6} step={0.05} value={1.9 - threshold} onChange={(e) => setThreshold(1.9 - +e.target.value)} />
                   <small className="ends"><span>Fewer false rallies</span><span>Fewer missed rallies</span></small>
                 </label>
-                {!result.cues && (
-                  <p className="notice">This match was searched before RallyCut looked at players and whistles. They help to find serves where the ball is hidden. <button className="link" onClick={start}>Look for them now</button></p>
-                )}
+                {older}
                 {result.waiting.length > 0 && (
                   <p className="notice">The teams were ready but no rally was found here, so have a look: {result.waiting.slice(0, 30).map(go)}</p>
                 )}
@@ -240,12 +237,12 @@ export function DetectDialog({ path, project, match, job, trial, details, onMark
                     </table>
                   </>
                 ) : <p>Once this match has rallies that you've checked, this page shows how well the search did.</p>}
-                {s && (
+                {older}
+                {s && models.length > 0 && (
                   <section className="trial">
-                    <h3>New ball model</h3>
-                    {models.length ? <Comparison of="Main camera" rows={models} />
-                      : trying ? <p role="status">{trial!.status === "queued" ? "Waiting for other work to finish." : `Following the ball again: ${Math.floor(trial!.progress * 100)}%`} <button className="link" onClick={() => api.cancel(trial!.id)}>Stop</button></p>
-                      : <><p>It learned from the balls you clicked. Try it on a match that you've corrected to see if it does better. Your rallies don't change.</p><button onClick={tryBall}>Try it on this match</button></>}
+                    <h3>Ball models</h3>
+                    <p>RallyCut follows the ball with two models that make different mistakes, and puts their rallies together.</p>
+                    <Comparison of="Main camera" rows={models} />
                   </section>
                 )}
                 <p className="hint" role="status">{savedTo ? <>Report saved: <button className="link path" title="Show it in the file explorer" onClick={() => showInFolder(savedTo).catch(() => setError("Couldn't open the folder. The report may have been moved."))}>{savedTo}</button></> : shared || "Share the report to help improve the search. It has times, names, and ball and player positions, but no video or sound."}</p>

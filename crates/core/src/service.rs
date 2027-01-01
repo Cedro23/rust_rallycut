@@ -159,6 +159,8 @@ struct Detected {
     camera_moved: Vec<f64>,
     /// People and whistles were used too. False for matches searched by an older version.
     cues: bool,
+    /// Both ball models were used. False for matches searched by an older version.
+    both_models: bool,
     /// The teams were ready to play, but no rally was found.
     waiting: Vec<f64>,
     /// The main camera alone, each extra one alone, and all together. Empty with one camera.
@@ -347,7 +349,15 @@ struct One {
     covers: Vec<[f64; 2]>,
 }
 fn one(a: &DetectArg, threshold: f64) -> Result<One, String> {
-    one_with(a, threshold, ball::Model::Current)
+    let mut out = one_with(a, threshold, ball::Model::First)?;
+    if both_models(a)? {
+        out.rallies = views::agree(&out.rallies, &one_with(a, threshold, ball::Model::Second)?.rallies, threshold);
+    }
+    Ok(out)
+}
+/// Was the match searched with the second ball model too? Older versions only had one.
+fn both_models(a: &DetectArg) -> Result<bool, String> {
+    Ok(parts(a)?.iter().all(|(s, p, from, to, _)| ball::chunks(s, *from, *to).all(|i| ball::load_from(p, ball::Model::Second, i).is_some())))
 }
 fn one_with(a: &DetectArg, threshold: f64, model: ball::Model) -> Result<One, String> {
     let m = a.project.find_match(&a.match_id)?;
@@ -418,7 +428,7 @@ fn detected(a: &DetectArg) -> Result<Detected, String> {
     ready.sort_by(f64::total_cmp);
     let waiting = ready.into_iter().filter(|t| !rallies.iter().any(|r| r.serve - 4.0 < *t && *t < r.dead + 2.0)).collect();
     let camera_moved = moved(&main.thumbs, &m.courts, m.end);
-    Ok(Detected { stats: stats(&rallies), rallies, camera_moved, cues: main.cues, waiting, compared, missing })
+    Ok(Detected { stats: stats(&rallies), rallies, camera_moved, cues: main.cues, both_models: both_models(&a.seen_from(None))?, waiting, compared, missing })
 }
 
 /// When the camera no longer stood as it did when the court was marked.
@@ -534,27 +544,24 @@ impl Service {
             }
             "detected" => reply(detected(&parse(args)?)?),
             "sight" => reply(sight(&parse(args)?)?),
-            // The new ball model on a match that was searched before. Only for comparing.
-            "tryBall" => {
-                let a: DetectArg = parse::<DetectArg>(args)?.seen_from(None);
-                let work: Vec<_> = parts(&a)?.into_iter().map(|(s, p, from, to, _)| (s, p, from, to)).collect();
-                let name = a.project.find_match(&a.match_id)?.name.clone();
-                reply(self.jobs.add("tryball", &a.match_id, format!("Trying the new ball model on {name}"), move |cancel, progress| {
-                    ball::track(&work, ball::Model::New, cancel, progress)?;
-                    Ok(String::new())
-                }))
-            }
-            // The current model and the new one, or nothing if it hasn't been tried on this match.
+            // How each ball model does alone, and both together. Nothing without the second one.
             "ballModels" => {
                 let a: DetectArg = parse::<DetectArg>(args)?.seen_from(None);
                 let marked = &a.project.find_match(&a.match_id)?.rallies;
                 let threshold = a.threshold.unwrap_or(detect::DEFAULT_THRESHOLD);
-                let row = |name: &str, model| -> Result<Compared, String> {
-                    let r: Vec<Rally> = one_with(&a, threshold, model)?.rallies.into_iter().map(|s| s.rally).collect();
-                    Ok(Compared { name: name.into(), rallies: r.len(), stats: (!marked.is_empty()).then(|| detect::compare(&r, marked)) })
+                let row = |name: &str, o: One| {
+                    let r: Vec<Rally> = o.rallies.into_iter().map(|s| s.rally).collect();
+                    Compared { name: name.into(), rallies: r.len(), stats: (!marked.is_empty()).then(|| detect::compare(&r, marked)) }
                 };
-                let tried = parts(&a)?.iter().all(|(s, p, from, to, _)| ball::chunks(s, *from, *to).all(|i| ball::load_from(p, ball::Model::New, i).is_some()));
-                reply(if tried { vec![row("Current model", ball::Model::Current)?, row("New model", ball::Model::New)?] } else { vec![] })
+                reply(if both_models(&a)? {
+                    vec![
+                        row("First model", one_with(&a, threshold, ball::Model::First)?),
+                        row("Second model", one_with(&a, threshold, ball::Model::Second)?),
+                        row("Both together", one(&a, threshold)?),
+                    ]
+                } else {
+                    vec![]
+                })
             }
             // The links come back as the output of the job.
             "sync" => {
