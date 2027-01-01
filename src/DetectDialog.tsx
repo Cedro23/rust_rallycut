@@ -103,7 +103,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
       {unsearched && <button className="link" onClick={start}>Search it now</button>}</p>
   );
   const older = result && !(result.cues && result.bothModels) && (
-    <p className="notice">This match was searched by an older version. Searching again with {result.cues ? "a second ball model" : "the players, the whistles and a second ball model"} finds more. Your rallies don't change. <button className="link" onClick={start}>Search again</button></p>
+    <p className="notice">This match was searched by an older version. Searching again with {result.cues ? "a second ball model" : "the players, the whistles and a second ball model"} usually finds more. Your rallies don't change. <button className="link" onClick={start}>Search again</button></p>
   );
   const s = result?.stats;
   const fresh = result && match.rallies.length ? newOnly(match, result.rallies).length : 0;
