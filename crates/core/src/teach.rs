@@ -118,13 +118,13 @@ pub fn moments(stretches: &[Stretch]) -> Vec<Moment> {
 }
 
 /// The answers live next to the project file, by match.
-fn file(project: &Path) -> PathBuf {
+pub fn answers_path(project: &Path) -> PathBuf {
     let stem = project.file_stem().unwrap_or_default().to_string_lossy();
     project.with_file_name(format!("{stem}_ball_answers.json"))
 }
 type Stored = BTreeMap<String, Vec<Moment>>;
 fn read(project: &Path) -> Result<Stored, String> {
-    match fs::read(file(project)) {
+    match fs::read(answers_path(project)) {
         Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("The file with your answers is damaged: {e}")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Stored::new()),
         Err(e) => Err(format!("Can't read your answers: {e}")),
@@ -136,7 +136,7 @@ pub fn load(project: &Path, match_id: &str) -> Result<Option<Vec<Moment>>, Strin
 pub fn store(project: &Path, match_id: &str, moments: Vec<Moment>) -> Result<(), String> {
     let mut all = read(project)?;
     all.insert(match_id.into(), moments);
-    let path = file(project);
+    let path = answers_path(project);
     let part = path.with_extension("part");
     fs::write(&part, serde_json::to_vec(&all).map_err(|e| e.to_string())?)
         .and_then(|_| fs::rename(&part, &path))

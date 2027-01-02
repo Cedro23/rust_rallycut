@@ -1,6 +1,7 @@
 //! The finished video of a match, and its YouTube chapters.
 use crate::{
     ffmpeg::{self, Quality},
+    folder,
     project::{Piece, Project},
 };
 use base64::Engine;
@@ -186,7 +187,7 @@ pub fn export(
     cancel: &AtomicBool,
     progress: &(dyn Fn(f64) + Sync),
 ) -> Result<ffmpeg::Encoder, String> {
-    if p.sources.iter().any(|s| Path::new(&s.path) == out) {
+    if p.all_sources().any(|s| folder::same_file(Path::new(&s.path), out)) {
         return Err("That would overwrite your original footage. Pick another name.".into());
     }
     let plan = Plan::new(p, match_id, keep_rate)?;

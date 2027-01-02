@@ -1,6 +1,7 @@
 //! Light copies of the footage that the editor can scrub through smoothly.
 use crate::{
     ffmpeg::{self, Quality},
+    folder,
     project::Source,
 };
 use std::{
@@ -9,10 +10,9 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-/// Previews live in a folder next to the project file.
+/// Previews live in the cache folder of the project.
 pub fn path_for(project_path: &Path, source: &Source) -> PathBuf {
-    let stem = project_path.file_stem().unwrap_or_default().to_string_lossy();
-    project_path.with_file_name(format!("{stem}_previews")).join(format!("{}.mp4", source.id))
+    folder::cache_dir(project_path).join(format!("{}.mp4", source.id))
 }
 
 /// One picture of a video as a data URL. From its preview, or full size from the original.

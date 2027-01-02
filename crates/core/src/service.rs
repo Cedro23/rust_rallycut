@@ -1,9 +1,9 @@
 //! The commands the interface can call. The desktop app and the development
 //! server share this, so both behave the same.
 use crate::{
-    ball,
+    backup, ball,
     cues::{self, Cues},
-    detect, export, ffmpeg,
+    detect, export, ffmpeg, folder,
     jobs::{Done, Jobs},
     people, preview,
     project::{Court, Project, Rally, Source, View},
@@ -48,6 +48,72 @@ struct ProbeArg {
 struct PreviewArg {
     project_path: PathBuf,
     sources: Vec<Source>,
+    /// Just because the project was opened. Leaves out what can't or shouldn't be made.
+    #[serde(default)]
+    auto: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateArg {
+    place: PathBuf,
+    project: Project,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SuggestArg {
+    project_path: PathBuf,
+    folder: String,
+    name: String,
+}
+#[derive(Deserialize)]
+struct FilesArg {
+    /// The folder they would go to, or the project.
+    near: PathBuf,
+    paths: Vec<PathBuf>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BringInArg {
+    project_path: PathBuf,
+    camera: String,
+    paths: Vec<PathBuf>,
+    copy: bool,
+}
+#[derive(Deserialize)]
+struct RelinkArg {
+    sources: Vec<Source>,
+    paths: Vec<PathBuf>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SpaceArg {
+    project_path: PathBuf,
+    /// The other projects that the user has, which may need the same videos.
+    #[serde(default)]
+    others: Vec<PathBuf>,
+    #[serde(default)]
+    what: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VersionArg {
+    project_path: PathBuf,
+    key: String,
+    file: String,
+    /// Bring it back in a new day folder there, because its own is gone.
+    #[serde(default)]
+    place: Option<PathBuf>,
+}
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+/// Saves a project, and a version of it somewhere else.
+fn save(path: &Path, p: &Project, keep: bool) -> Result<(), String> {
+    p.save(path)?;
+    if let Some(root) = backup::root() {
+        backup::store(&root, path, p, now(), keep);
+    }
+    Ok(())
 }
 #[derive(Deserialize)]
 struct IdArg {
@@ -456,6 +522,11 @@ fn work(a: &DetectArg) -> Result<Vec<cues::Part>, String> {
 }
 
 impl Service {
+    /// Files are only moved or deleted while nothing uses them.
+    fn idle(&self) -> Result<(), String> {
+        if self.jobs.busy() { Err("RallyCut is still working on something. Wait for it to finish, or stop it in the project.".into()) } else { Ok(()) }
+    }
+
     pub fn call(&self, cmd: &str, args: Value) -> Result<Value, String> {
         match cmd {
             "check" => reply(json!({ "ffmpeg": ffmpeg::available() })),
@@ -468,7 +539,87 @@ impl Service {
             }
             "save" => {
                 let a: SaveArg = parse(args)?;
-                reply(a.project.save(&a.path)?)
+                reply(save(&a.path, &a.project, false)?)
+            }
+            // A new day, with its folders. Returns where its project file is.
+            "create" => {
+                let a: CreateArg = parse(args)?;
+                let path = folder::create(&a.place, &a.project.name)?;
+                a.project.save(&path)?;
+                reply(path)
+            }
+            "isTidy" => reply(folder::is_tidy(&parse::<PathArg>(args)?.path)),
+            "suggest" => {
+                let a: SuggestArg = parse(args)?;
+                reply(folder::suggest(&a.project_path, &a.folder, &a.name)?)
+            }
+            // How large videos are, and whether moving them is possible without copying.
+            "files" => {
+                let a: FilesArg = parse(args)?;
+                let bytes: u64 = a.paths.iter().filter_map(|p| p.metadata().ok()).map(|m| m.len()).sum();
+                reply(json!({ "bytes": bytes, "sameDrive": a.paths.iter().all(|p| folder::same_drive(p, &a.near)) }))
+            }
+            // Moving is done at once and returns the new paths. Copying is a job, with them as its output.
+            "bringIn" => {
+                let a: BringInArg = parse(args)?;
+                if !a.copy {
+                    return reply(json!({ "paths": folder::move_in(&a.project_path, &a.camera, &a.paths)? }));
+                }
+                let n = a.paths.len();
+                let target = a.project_path.to_string_lossy().into_owned();
+                reply(json!({ "job": self.jobs.add("files", &target, format!("Copying {n} {}", if n == 1 { "video" } else { "videos" }), move |cancel, progress| {
+                    let to = folder::copy_in(&a.project_path, &a.camera, &a.paths, cancel, progress)?;
+                    serde_json::to_string(&to).map_err(|e| e.to_string())
+                }) }))
+            }
+            // Ids of the videos that aren't where they should be.
+            "missing" => {
+                let sources = parse::<RelinkArg>(args)?.sources;
+                reply(folder::missing(&sources).iter().map(|s| s.id.clone()).collect::<Vec<_>>())
+            }
+            "relink" => {
+                let a: RelinkArg = parse(args)?;
+                reply(folder::relink(&a.sources, &a.paths))
+            }
+            "space" => {
+                let a: SpaceArg = parse(args)?;
+                reply(folder::space(&Project::load(&a.project_path)?, &a.project_path, &a.others))
+            }
+            "free" => {
+                let a: SpaceArg = parse(args)?;
+                self.idle()?;
+                reply(folder::free(&Project::load(&a.project_path)?, &a.project_path, &a.others, &a.what, &folder::to_bin)?)
+            }
+            "tidyPlan" => {
+                let a: SpaceArg = parse(args)?;
+                reply(folder::plan(&Project::load(&a.project_path)?, &a.project_path, &a.others)?)
+            }
+            "tidy" => {
+                let a: SpaceArg = parse(args)?;
+                self.idle()?;
+                let path = folder::tidy(&a.project_path, &a.others)?;
+                if let (Some(root), Ok(p)) = (backup::root(), Project::load(&path)) {
+                    backup::store(&root, &path, &p, now(), false);
+                }
+                reply(path)
+            }
+            // Earlier versions of a project, also of one whose file is gone.
+            "versions" => {
+                let path = parse::<PathArg>(args)?.path;
+                let p = Project::read(&path).ok();
+                reply(backup::root().and_then(|root| backup::versions(&root, &path, p.as_ref())))
+            }
+            "restore" => {
+                let a: VersionArg = parse(args)?;
+                let root = backup::root().ok_or("There are no earlier versions.")?;
+                let mut p = backup::load(&root, &a.key, &a.file)?;
+                let path = match &a.place {
+                    Some(place) => folder::create(place, &p.name)?,
+                    None => a.project_path,
+                };
+                folder::look_around(&mut p, &path);
+                save(&path, &p, true)?;
+                reply(path)
             }
             "probe" => {
                 let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
@@ -497,9 +648,10 @@ impl Service {
                 let a: PreviewArg = parse(args)?;
                 for s in a.sources {
                     let out = preview::path_for(&a.project_path, &s);
-                    if out.is_file() {
+                    if out.is_file() || a.auto && (folder::gone_mark(&out).exists() || !Path::new(&s.path).is_file()) {
                         continue;
                     }
+                    let _ = std::fs::remove_file(folder::gone_mark(&out));
                     let name = Path::new(&s.path).file_name().unwrap_or_default().to_string_lossy().into_owned();
                     let id = s.id.clone();
                     self.jobs.add("preview", &id, format!("Preview of {name}"), move |cancel, progress| {

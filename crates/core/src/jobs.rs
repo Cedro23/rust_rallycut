@@ -128,6 +128,11 @@ impl Jobs {
         self.list.lock().unwrap().clone()
     }
 
+    /// Is anything running or waiting?
+    pub fn busy(&self) -> bool {
+        self.list.lock().unwrap().iter().any(|j| matches!(j.status, Status::Queued | Status::Running))
+    }
+
     pub fn cancel(&self, id: u64) {
         if let Some(j) = self.list.lock().unwrap().iter_mut().find(|j| j.id == id) {
             j.cancel.store(true, Ordering::Relaxed);

@@ -31,7 +31,7 @@ fn decode(s: &str) -> String {
 }
 
 fn media(req: Request, path: &str) -> std::io::Result<()> {
-    if !path.contains("_previews") || path.contains("..") {
+    if !(path.contains("_previews") || path.contains("/Cache/")) || path.contains("..") {
         return req.respond(Response::empty(403));
     }
     let mut f = File::open(path)?;

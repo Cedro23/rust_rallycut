@@ -2,8 +2,9 @@
 //!
 //! All times are seconds on the "day timeline": every source file placed one
 //! after the other, in order. A match or a rally can therefore span two files.
+use crate::folder;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io::Write, path::Path};
+use std::{collections::BTreeMap, fs, io::Write, path::{Path, PathBuf}};
 
 pub const VERSION: u32 = 1;
 
@@ -234,8 +235,29 @@ impl Match {
     }
 }
 
+/// A complete path, of Windows or of another system.
+fn is_whole(path: &str) -> bool {
+    let b = path.as_bytes();
+    path.starts_with(['/', '\\']) || (b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+}
+
 impl Project {
+    /// Opens a project. Its paths are complete afterwards, and videos that moved within its folder are found.
     pub fn load(path: &Path) -> Result<Self, String> {
+        let mut p = Self::read(path)?;
+        let dir = folder::dir_of(path);
+        let whole = |s: &mut String| {
+            if !is_whole(s) {
+                *s = s.split('/').fold(dir.to_path_buf(), |d, part| d.join(part)).to_string_lossy().into_owned();
+            }
+        };
+        p.each_path(whole);
+        folder::look_around(&mut p, path);
+        Ok(p)
+    }
+
+    /// Only what the file says.
+    pub fn read(path: &Path) -> Result<Self, String> {
         let text = fs::read_to_string(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?;
         let p: Project = serde_json::from_str(&text)
             .map_err(|e| format!("{} is not a valid RallyCut project: {e}", path.display()))?;
@@ -245,12 +267,37 @@ impl Project {
         Ok(p)
     }
 
+    fn each_path(&mut self, f: impl Fn(&mut String)) {
+        self.sources.iter_mut().chain(self.views.iter_mut().flat_map(|v| &mut v.sources)).for_each(|s| f(&mut s.path));
+        self.matches.iter_mut().filter_map(|m| m.exported.as_mut()).for_each(|e| f(&mut e.path));
+    }
+    /// The videos of all cameras.
+    pub fn all_sources(&self) -> impl Iterator<Item = &Source> {
+        self.sources.iter().chain(self.views.iter().flat_map(|v| &v.sources))
+    }
+    /// New places for videos, by the id of the source.
+    pub fn set_paths(&mut self, to: &BTreeMap<String, PathBuf>) {
+        for s in self.sources.iter_mut().chain(self.views.iter_mut().flat_map(|v| &mut v.sources)) {
+            if let Some(p) = to.get(&s.id) {
+                s.path = p.to_string_lossy().into_owned();
+            }
+        }
+    }
+
     /// Writes to a temporary file first, so a crash can't destroy the project.
+    /// Paths inside its folder are written from there, so that the folder can be moved.
     pub fn save(&self, path: &Path) -> Result<(), String> {
+        let dir = folder::dir_of(path);
+        let mut p = self.clone();
+        p.each_path(|s| {
+            if let Some(inside) = Path::new(s.as_str()).strip_prefix(dir).ok().filter(|r| r.components().count() > 0) {
+                *s = inside.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+            }
+        });
         let err = |e: std::io::Error| format!("Can't save {}: {e}", path.display());
         let tmp = path.with_extension("tmp");
         let mut f = fs::File::create(&tmp).map_err(err)?;
-        f.write_all(serde_json::to_string_pretty(self).map_err(|e| e.to_string())?.as_bytes()).map_err(err)?;
+        f.write_all(serde_json::to_string_pretty(&p).map_err(|e| e.to_string())?.as_bytes()).map_err(err)?;
         f.sync_all().map_err(err)?;
         drop(f);
         fs::rename(&tmp, path).map_err(err)

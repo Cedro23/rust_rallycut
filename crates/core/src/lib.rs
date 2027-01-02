@@ -1,10 +1,12 @@
 //! Everything RallyCut does that is not user interface.
+pub mod backup;
 pub mod ball;
 pub mod cues;
 pub mod detect;
 pub mod ends;
 pub mod export;
 pub mod ffmpeg;
+pub mod folder;
 pub mod jobs;
 pub mod net;
 pub mod people;
