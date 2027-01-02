@@ -531,7 +531,14 @@ impl Service {
         match cmd {
             "check" => reply(json!({ "ffmpeg": ffmpeg::available() })),
             "encoder" => reply(ffmpeg::best_encoder().name()),
-            "open" => reply(Project::load(&parse::<PathArg>(args)?.path)?),
+            "open" => {
+                let path = parse::<PathArg>(args)?.path;
+                let p = Project::load(&path)?;
+                if let Some(root) = backup::root() {
+                    backup::first(&root, &path, &p, now());
+                }
+                reply(p)
+            }
             "still" => {
                 let a: StillArg = parse(args)?;
                 let preview = preview::path_for(&a.project_path, &a.source);
@@ -557,7 +564,8 @@ impl Service {
             "files" => {
                 let a: FilesArg = parse(args)?;
                 let bytes: u64 = a.paths.iter().filter_map(|p| p.metadata().ok()).map(|m| m.len()).sum();
-                reply(json!({ "bytes": bytes, "sameDrive": a.paths.iter().all(|p| folder::same_drive(p, &a.near)) }))
+                reply(json!({ "bytes": bytes, "sameDrive": a.paths.iter().all(|p| folder::same_drive(p, &a.near)),
+                    "inside": a.near.is_file() && a.paths.iter().all(|p| folder::inside(folder::dir_of(&a.near), p)) }))
             }
             // Moving is done at once and returns the new paths. Copying is a job, with them as its output.
             "bringIn" => {

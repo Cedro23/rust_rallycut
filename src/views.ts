@@ -26,15 +26,22 @@ export function viewAt(p: Project, v: View, t: number): { source: Source; local:
 }
 
 const change = (p: Project, id: string, f: (v: View) => View): Project => ({ ...p, views: (p.views ?? []).map((v) => (v.id === id ? f(v) : v)) });
-export function addView(p: Project, sources: Source[]): { project: Project; view: View } {
+export function nextName(p: Project): string {
   const names = new Set((p.views ?? []).map((v) => v.name));
   let n = 2;
   while (names.has(`Camera ${n}`)) n++;
-  const view: View = { id: newId(), name: `Camera ${n}`, sources, links: [] };
+  return `Camera ${n}`;
+}
+export function addView(p: Project, sources: Source[]): { project: Project; view: View } {
+  const view: View = { id: newId(), name: nextName(p), sources, links: [] };
   return { project: { ...p, views: [...(p.views ?? []), view] }, view };
 }
 export const renameView = (p: Project, id: string, name: string) => change(p, id, (v) => ({ ...v, name }));
 export const setLinks = (p: Project, id: string, links: Link[], manual = false) => change(p, id, (v) => ({ ...v, links, manual }));
+export const setPaths = (p: Project, to: Record<string, string>): Project => {
+  const put = (s: Source) => (to[s.id] ? { ...s, path: to[s.id] } : s);
+  return { ...p, sources: p.sources.map(put), ...(p.views && { views: p.views.map((v) => ({ ...v, sources: v.sources.map(put) })) }) };
+};
 export const removeView = (p: Project, id: string): Project => ({
   ...p,
   views: p.views?.filter((v) => v.id !== id),

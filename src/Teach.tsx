@@ -135,7 +135,7 @@ export function Teach({ path, project, match, onClose }: { path: string; project
   };
   const save = async () => {
     const name = (match.name || "match").replace(/[<>:"/\\|?*]/g, "-");
-    let out = await pick.reportFile(`${name} ball.zip`);
+    let out = await pick.reportFile(path, `${name} ball.zip`);
     if (!out) return;
     if (!/\.zip$/i.test(out)) out += ".zip";
     setSaving(true);

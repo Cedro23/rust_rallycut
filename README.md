@@ -23,7 +23,7 @@ To publish a version, change the version number in `package.json`, `src-tauri/ta
 
 ## Use it
 
-1. Create a project and add the day's video files. RallyCut makes a light preview of each one, and you can start as soon as the first is ready.
+1. Create a project and choose the day's video files. They can be moved or copied into its folder. RallyCut makes a light preview of each one, and you can start as soon as the first is ready.
 2. Create the first match. Go to where the next one starts and add it, and so on.
 3. Click **Mark court** and place the four corners (later on, it's in the match settings, next to the match tabs). Do it again if the camera moves during the match.
 4. Click **Find rallies**. When it's done, check the numbers and take the result.
@@ -38,7 +38,20 @@ To help it follow the ball better, choose **Show it the ball** in the menu and c
 
 The menu at the top right has the video files, the list of keys, and how accurate the search was. Changes are saved automatically, and your original videos are never modified.
 
-Previews are kept in a `..._previews` folder next to the project file. Delete it when you're done with a day: it is made again if needed. During an export, allow about twice the size of the finished video in free space.
+Each project gets a folder of its own, which can be moved or renamed as a whole:
+
+```
+2026-12-13 AVL Day 3/
+  2026-12-13 AVL Day 3.rallycut   the matches, rallies and corrections
+  Footage/                        the original videos, by camera
+  Exports/                        finished matches, thumbnails and chapters
+  Reports/                        files to share
+  Cache/                          previews and search results
+```
+
+On the home screen, the menu of a day shows what it takes up and can delete its previews or footage, and it can sort an older project into these folders. Earlier versions of the corrections are kept in `%APPDATA%\RallyCut Backups`, so they survive when the whole folder is deleted.
+
+During an export, allow about twice the size of the finished video in free space.
 
 ## How it finds rallies
 

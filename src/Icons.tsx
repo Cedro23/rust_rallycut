@@ -36,6 +36,8 @@ const PATHS = {
   camera: "M3 7.5h12v9H3zM15 11l6-3.5v9L15 13",
   ball: "M12 4a8 8 0 110 16 8 8 0 010-16M12 12c0-3.5-1.5-6-4-7M12 12c3 1.8 6 1.8 8 .5M12 12c-3 1.7-4.6 4.2-4.4 6.7",
   speed: "M4.5 17a8.5 8.5 0 1115 0M12 14l4-5M12 13a1.2 1.2 0 110 2.4 1.2 1.2 0 010-2.4",
+  disk: "M4 14h16v5H4zM6 14l2.5-9h7L18 14M16.5 16.5h.01",
+  tidy: "M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z",
   update: "M20 12a8 8 0 11-2.5-5.8M20 4v4h-4",
 };
 export type IconName = keyof typeof PATHS;

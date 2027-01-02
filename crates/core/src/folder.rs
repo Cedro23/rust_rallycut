@@ -107,7 +107,7 @@ pub fn suggest(project: &Path, folder: &str, name: &str) -> Result<PathBuf, Stri
 fn camera_dir(project: &Path, camera: &str) -> PathBuf {
     dir_of(project).join(FOOTAGE).join(safe_name(camera))
 }
-fn inside(dir: &Path, file: &Path) -> bool {
+pub fn inside(dir: &Path, file: &Path) -> bool {
     matches!((dir.canonicalize(), file.canonicalize()), (Ok(d), Ok(f)) if f.starts_with(&d))
 }
 
@@ -324,7 +324,7 @@ pub fn free(p: &Project, project: &Path, others: &[PathBuf], what: &str, bin: &d
         "footage" => footage(p, project, others).into_iter().filter(|v| v.used_by.is_none()).map(|v| v.path.into()).collect(),
         _ => return Err("Nothing to delete.".into()),
     };
-    let bytes = files.iter().map(|f| size_of(f)).sum();
+    let sizes: Vec<u64> = files.iter().map(|f| size_of(f)).collect();
     if !files.is_empty() {
         bin(&files)?;
     }
@@ -333,7 +333,8 @@ pub fn free(p: &Project, project: &Path, others: &[PathBuf], what: &str, bin: &d
             let _ = fs::write(gone_mark(f), "");
         }
     }
-    Ok(bytes)
+    // Windows asks before it deletes what is too large for the bin, and the user can say no.
+    Ok(files.iter().zip(sizes).filter(|(f, _)| !f.exists()).map(|(_, s)| s).sum())
 }
 pub fn to_bin(files: &[PathBuf]) -> Result<(), String> {
     trash::delete_all(files).map_err(|e| format!("Not everything could be moved to the Recycle Bin: {e}"))

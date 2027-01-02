@@ -96,9 +96,23 @@ export interface Project {
   /** Extra cameras. `sources` are from the main one, which gives the time and the exported video. */
   views?: View[];
 }
+/** What a project takes up, in bytes. */
+export interface Space {
+  footage: { path: string; camera: string; bytes: number; usedBy: string | null }[];
+  /** Videos that are already gone. */
+  lost: number;
+  previews: number;
+  search: number;
+  exports: number;
+  /** Matches whose exported video is still there. */
+  exported: string[];
+}
+/** Earlier versions of a project, newest first. `at` is in seconds. */
+export interface Versions { key: string; name: string; list: { file: string; at: number; matches: number; rallies: number }[] }
+export interface TidyPlan { folder: string; new: boolean; moves: { from: string; into: string; name: string }[]; stay: [string, string][] }
 export interface Job {
   id: number;
-  kind: "preview" | "export" | "detect" | "sync";
+  kind: "preview" | "export" | "detect" | "sync" | "files";
   target: string;
   label: string;
   status: "queued" | "running" | "done" | "failed" | "cancelled";

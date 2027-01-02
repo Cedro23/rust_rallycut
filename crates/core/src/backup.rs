@@ -76,6 +76,13 @@ pub fn store(root: &Path, project: &Path, p: &Project, now: u64, keep: bool) -> 
     Some(())
 }
 
+/// Projects from before there were versions get their first one when they are opened.
+pub fn first(root: &Path, project: &Path, p: &Project, now: u64) {
+    if key(p).is_some_and(|k| !root.join(k).join(LATEST).is_file()) {
+        store(root, project, p, now, false);
+    }
+}
+
 fn versions_in(dir: &Path) -> Option<Versions> {
     let mut name = String::new();
     let mut files: Vec<(String, u64)> = times(dir).into_iter().map(|t| (format!("{t}.rallycut"), t)).collect();
@@ -129,6 +136,7 @@ mod tests {
             // Saved every 5 minutes, for a day and a half.
             store(t.path(), &file, &day(&format!("save {i}")), start + i * 300, false).unwrap();
         }
+        first(t.path(), Path::new("/elsewhere"), &day("other"), start);
         let v = versions(t.path(), &file, None).unwrap();
         assert_eq!(v.name, "save 399");
         assert_eq!(v.list.len(), 1 + KEEP + 2);

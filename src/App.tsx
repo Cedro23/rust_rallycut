@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { api, message, pick } from "./api";
 import { Editor } from "./Editor";
-import { fileName, Home } from "./Home";
+import { Home } from "./Home";
 import { wantsCard } from "./CardDialog";
 import { Updater } from "./Updater";
+import type { How } from "./files";
+import { NewProject } from "./NewProject";
 import type { Project } from "./types";
+
+/** Videos that were chosen with a new project. */
+type Arriving = { paths: string[]; how: How };
 
 const RECENT = "rallycut.recent";
 const readRecent = (): string[] => {
@@ -16,7 +21,8 @@ const readRecent = (): string[] => {
 };
 
 export function App() {
-  const [doc, setDoc] = useState<{ path: string; project: Project; match?: string } | null>(null);
+  const [doc, setDoc] = useState<{ path: string; project: Project; match?: string; arriving?: Arriving } | null>(null);
+  const [naming, setNaming] = useState(false);
   const [error, setError] = useState("");
   const [ffmpeg, setFfmpeg] = useState(true);
   // Lets an update wait until the open project is safely on disk.
@@ -34,10 +40,10 @@ export function App() {
       localStorage.setItem(RECENT, JSON.stringify(list));
     } catch { /* only a convenience */ }
   };
-  const show = (path: string, project: Project, match?: string) => {
+  const show = (path: string, project: Project, match?: string, arriving?: Arriving) => {
     remember([path, ...recent.filter((r) => r !== path)].slice(0, 12));
     setError("");
-    setDoc({ path, project, match });
+    setDoc({ path, project, match, arriving });
   };
   const open = async (path: string | null, match?: string) => {
     if (!path) return;
@@ -59,31 +65,27 @@ export function App() {
       setError(message(e));
     }
   };
-  const create = async () => {
-    let path = await pick.newProject();
-    if (!path) return;
-    if (!/\.rallycut$/i.test(path)) path += ".rallycut";
-    const project: Project = { version: 1, name: fileName(path), sources: [], matches: [], margins: { before: 2, after: 1.5 } };
-    try {
-      await api.save(path, project);
-      show(path, project);
-    } catch (e) {
-      setError(message(e));
-    }
+  const created = (path: string, project: Project, arriving?: Arriving) => {
+    setNaming(false);
+    show(path, project, undefined, arriving);
+  };
+  const moved = (from: string, to: string) => {
+    remember(recent.map((r) => (r === from ? to : r)));
   };
 
   const updater = <Updater beforeInstall={() => save.current()} />;
   if (doc) {
     return (
       <>
-        <Editor key={doc.path} path={doc.path} initial={doc.project} first={doc.match} saveRef={save} onClose={() => setDoc(null)} />
+        <Editor key={doc.path} path={doc.path} initial={doc.project} first={doc.match} arriving={doc.arriving} saveRef={save} onClose={() => setDoc(null)} />
         {updater}
       </>
     );
   }
   return (
     <>
-      <Home recent={recent} error={error} ffmpeg={ffmpeg} onOpen={open} onNew={create} onPick={async () => open(await pick.openProject())} onFind={find} onRemove={(path) => remember(recent.filter((r) => r !== path))} />
+      <Home recent={recent} error={error} ffmpeg={ffmpeg} onOpen={open} onNew={() => setNaming(true)} onPick={async () => open(await pick.openProject())} onFind={find} onRemove={(path) => remember(recent.filter((r) => r !== path))} onMoved={moved} />
+      {naming && <NewProject recent={recent} onCreated={created} onClose={() => setNaming(false)} />}
       {updater}
     </>
   );

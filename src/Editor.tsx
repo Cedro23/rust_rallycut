@@ -13,6 +13,8 @@ import { BoardOverlay } from "./BoardView";
 import { ServeCue } from "./ServeCue";
 import { Sight } from "./Sight";
 import { Teach } from "./Teach";
+import { ArrivalDialog } from "./NewProject";
+import type { How } from "./files";
 import { CamerasPanel } from "./CamerasPanel";
 import { ViewPicture } from "./ViewPicture";
 import * as views from "./views";
@@ -47,11 +49,13 @@ const readByHand = () => {
 };
 /** What each match looked like when its export began. Kept while the app runs, also between projects. */
 const exportsBegun = new Map<number, string>();
+/** Videos that are being copied into a project. */
+const copiesBegun = new Map<number, { path: string; camera: boolean }>();
 /** Camera matchings whose result still has to be put into the project. */
 const syncsBegun = new Set<number>();
 const base = (p: string) => p.split(/[\\/]/).pop();
 
-export function Editor({ path, initial, first, saveRef, onClose }: { path: string; initial: Project; /** The match to begin with. */ first?: string; saveRef: RefObject<() => Promise<void>>; onClose: () => void }) {
+export function Editor({ path, initial, first, arriving, saveRef, onClose }: { path: string; initial: Project; /** Videos chosen with a new project. */ arriving?: { paths: string[]; how: How }; /** The match to begin with. */ first?: string; saveRef: RefObject<() => Promise<void>>; onClose: () => void }) {
   const [history, setHistory] = useState({ past: [] as Project[], now: initial, future: [] as Project[] });
   const project = history.now;
   const [matchId, setMatchId] = useState<string | null>((initial.matches.find((m) => m.id === first) ?? initial.matches[0])?.id ?? null);
@@ -71,6 +75,10 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
   const [held, setHeld] = useState<views.Held | null>(null);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [chosen, setChosen] = useState<{ paths: string[]; camera: boolean } | null>(null);
+  /** The first look at previews and jobs is over. */
+  const [asked, setAsked] = useState(false);
+  const [lost, setLost] = useState<string[]>([]);
   const [hidden, setHidden] = useState<number[]>([]);
   const [saved, setSaved] = useState<"saved" | "saving" | "failed">("saved");
   const [note, setNote] = useState("");
@@ -164,19 +172,30 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
 
   const refresh = useCallback(async () => {
     try {
+      // In this order, a preview that gets done in between is never taken for a missing one.
+      const all = await api.jobs();
       const ready = await api.previews(path, views.allSources(latest.current));
       setPreviews((old) => (JSON.stringify(old) === JSON.stringify(ready) ? old : ready));
-      setJobs(await api.jobs());
+      setJobs(all);
+      setAsked(true);
     } catch (e) {
       setNote(message(e));
     }
   }, [path]);
   useEffect(() => {
-    if (initial.sources.length) api.buildPreviews(path, views.allSources(initial)).catch((e) => setNote(message(e)));
-    void refresh();
+    void (initial.sources.length ? api.buildPreviews(path, views.allSources(initial), true).catch((e) => setNote(message(e))) : Promise.resolve()).then(refresh);
     const id = setInterval(refresh, 700);
     return () => clearInterval(id);
   }, [refresh, path, initial]);
+
+  // Videos may have been moved or deleted, or their drive isn't connected.
+  const places = views.allSources(project).map((s) => s.path).join("|");
+  useEffect(() => {
+    const look = () => void api.missing(views.allSources(latest.current)).then((m) => setLost((old) => (old.join() === m.join() ? old : m)), () => {});
+    look();
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [places]);
 
   // A finished export is noted on its match. It isn't an edit, so undo leaves it alone.
   useEffect(() => {
@@ -208,19 +227,74 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
       setNote(message(e));
     }
   };
-  const addCamera = async () => {
-    const paths = await pick.videos();
-    if (!paths?.length) return;
+  /** Videos are where they belong, so the project can use them. */
+  const landed = async (paths: string[], camera: boolean) => {
     try {
-      const known = new Set(views.allSources(project).map((s) => s.path));
-      if (paths.some((p) => known.has(p))) return setNote("One of those videos is already in the project.");
-      const { project: next, view } = views.addView(latest.current, await api.probe(paths));
+      const sources = await api.probe(paths);
+      if (!camera) {
+        // New files go at the end, so existing cuts keep their place.
+        commit({ ...latest.current, sources: [...latest.current.sources, ...sources] });
+        await api.buildPreviews(path, sources);
+        return;
+      }
+      const { project: next, view } = views.addView(latest.current, sources);
       commit(next);
       setFocus("all");
-      setNote("");
       // Both wait in the same line, so the matching starts when the previews are there.
       await api.buildPreviews(path, views.allSources(next));
       await matchSound(next, view.id);
+    } catch (e) {
+      setNote(message(e));
+    }
+  };
+  const bringIn = async (paths: string[], how: How, camera: boolean) => {
+    setChosen(null);
+    setNote("");
+    if (how === "leave") return landed(paths, camera);
+    try {
+      const r = await api.bringIn(path, camera ? views.nextName(latest.current) : "Main", paths, how === "copy");
+      if (r.paths) return await landed(r.paths, camera);
+      copiesBegun.set(r.job!, { path, camera });
+      await refresh();
+    } catch (e) {
+      setNote(message(e));
+    }
+  };
+  // Copied videos come into the project when the last one is there, even if it was closed in between.
+  useEffect(() => {
+    for (const j of jobs.filter((j) => copiesBegun.get(j.id)?.path === path && !["queued", "running"].includes(j.status))) {
+      const { camera } = copiesBegun.get(j.id)!;
+      copiesBegun.delete(j.id);
+      if (j.status === "done") void landed(JSON.parse(j.output!), camera);
+    }
+  }, [jobs]);
+  const begun = useRef(false);
+  useEffect(() => {
+    if (arriving && !begun.current) { begun.current = true; void bringIn(arriving.paths, arriving.how, false); }
+  }, []);
+  const choose = async (camera: boolean) => {
+    const paths = await pick.videos();
+    if (!paths?.length) return;
+    const known = new Set(views.allSources(latest.current).map((s) => s.path));
+    const fresh = paths.filter((p) => !known.has(p));
+    if (!fresh.length) return setNote("Those videos are already in the project.");
+    if (camera && fresh.length < paths.length) return setNote("One of those videos is already in the project.");
+    // Only projects with a folder of their own take videos in.
+    if (!await api.isTidy(path).catch(() => false) || (await api.files(path, fresh).catch(() => null))?.inside) return landed(fresh, camera);
+    setChosen({ paths: fresh, camera });
+  };
+  const addCamera = () => choose(true);
+  const addVideos = () => choose(false);
+  const findVideos = async () => {
+    const paths = await pick.videos();
+    if (!paths?.length) return;
+    try {
+      const all = views.allSources(latest.current);
+      const found = await api.relink(all, paths);
+      const n = Object.keys(found).length;
+      // Where a file is isn't an edit either.
+      setHistory((h) => ({ past: h.past.map((p) => views.setPaths(p, found)), now: views.setPaths(h.now, found), future: h.future.map((p) => views.setPaths(p, found)) }));
+      setNote(n ? "" : "Those aren't the missing videos. They need the same length and picture size.");
     } catch (e) {
       setNote(message(e));
     }
@@ -238,22 +312,6 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
     setHeld({ view: v.id, source: at.source.id, local: at.local });
   });
 
-  const addVideos = async () => {
-    const paths = await pick.videos();
-    if (!paths?.length) return;
-    try {
-      const known = new Set(views.allSources(project).map((s) => s.path));
-      const fresh = paths.filter((p) => !known.has(p));
-      if (!fresh.length) return setNote("Those videos are already in the project.");
-      const sources = await api.probe(fresh);
-      // New files go at the end, so existing cuts keep their place.
-      commit({ ...latest.current, sources: [...latest.current.sources, ...sources] });
-      await api.buildPreviews(path, sources);
-      setNote("");
-    } catch (e) {
-      setNote(message(e));
-    }
-  };
   const removeSource = (index: number) => attempt(() => {
     const from = project.sources.slice(0, index).reduce((n, s) => n + s.duration, 0);
     if (project.matches.some((m) => m.end > from + 0.01)) throw new Error("Only files after the last match can be removed.");
@@ -399,7 +457,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
   const before = project.matches.findLast((m) => m.start < time);
   const after = project.matches.find((m) => m.end > time);
   const activeCourt = match && edit.courtAt(match, time);
-  const shownJobs = jobs.filter((j) => !hidden.includes(j.id) && (j.kind === "sync" ? ["queued", "running", "failed"].includes(j.status) && extra.some((v) => v.id === j.target) : j.kind !== "preview" ? j.status !== "cancelled" && project.matches.some((m) => m.id === j.target) : ["queued", "running", "failed"].includes(j.status) && views.allSources(project).some((x) => x.id === j.target)));
+  const shownJobs = jobs.filter((j) => !hidden.includes(j.id) && (j.kind === "files" ? j.target === path && ["queued", "running", "failed"].includes(j.status) : j.kind === "sync" ? ["queued", "running", "failed"].includes(j.status) && extra.some((v) => v.id === j.target) : j.kind !== "preview" ? j.status !== "cancelled" && project.matches.some((m) => m.id === j.target) : ["queued", "running", "failed"].includes(j.status) && views.allSources(project).some((x) => x.id === j.target)));
   const removeSet = useCallback((i: number) => match && setMatch({ ...match, setStarts: match.setStarts.filter((_, k) => k !== i) }), [match, setMatch]);
 
   const moveEdge = (edge: "start" | "end") => () => match && attempt(() => commit(edit.moveMatchEdge(project, match.id, edge, time)));
@@ -462,6 +520,8 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
   const onward = nextMatch(project);
   const search = jobs.findLast((j) => j.kind === "detect" && j.target === matchId);
   const waiting = project.sources.filter((s) => !previews[s.id]).length;
+  // Previews that nobody is making: they were deleted to free up space, or making them failed.
+  const without = views.allSources(project).filter((s) => !previews[s.id] && !lost.includes(s.id) && !jobs.some((j) => j.kind === "preview" && j.target === s.id && (j.status === "queued" || j.status === "running")));
   const menuItem = (icon: IconName, name: string, detail: string, onClick: () => void, disabled = false) => (
     <button disabled={disabled} onClick={() => { setMenu(false); onClick(); }}><Icon name={icon} /><span>{name}<small>{detail}</small></span></button>
   );
@@ -506,6 +566,12 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
 
       <main>
         <div className="viewer">
+        {lost.length > 0 && (
+          <div className="notice row between files-note"><span>{lost.length === 1 ? "One video isn't" : `${lost.length} videos aren't`} where {lost.length === 1 ? "it was" : "they were"}. You can go on with the previews, but not export.</span><button onClick={findVideos}>Find {lost.length === 1 ? "it" : "them"}…</button></div>
+        )}
+        {without.length > 0 && asked && (
+          <div className="notice row between files-note"><span>{without.length === 1 ? "One video has" : `${without.length} videos have`} no preview, so you can't watch or search {without.length === 1 ? "it" : "them"}.</span><button onClick={() => api.buildPreviews(path, without).then(refresh)}>Make {without.length === 1 ? "it" : "them"}</button></div>
+        )}
         <Player ref={player} project={project} previews={previews} rate={rate} volume={sound.muted ? 0 : sound.volume} hidden={focus !== "all" && focus !== "main"}
           beside={extra.length > 0 && extra.map((v) => {
             const lines = match && views.viewCourtAt(match, v.id, time);
@@ -675,6 +741,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
           <p className="hint">On the timeline, scroll to zoom, hold Shift to move sideways, and drag a rally's edges to adjust it.</p>
         </Dialog>
       )}
+      {chosen && <ArrivalDialog path={path} paths={chosen.paths} onAdd={(how) => bringIn(chosen.paths, how, chosen.camera)} onClose={() => setChosen(null)} />}
       {dialog === "videos" && (
         <Dialog title="Video files" onClose={() => setDialog(null)}>
           {project.sources.map((s, i) => {
@@ -682,7 +749,7 @@ export function Editor({ path, initial, first, saveRef, onClose }: { path: strin
             const failed = !previews[s.id] && (job?.status === "failed" || job?.status === "cancelled");
             return (
               <div key={s.id} className="source" title={s.path}>
-                <span>{base(s.path)}<small>{edit.clock(s.duration)}, {s.height}p {Math.round(s.fpsNum / s.fpsDen)} fps, {previews[s.id] ? "preview ready" : job?.status === "running" ? `preview ${Math.floor(job.progress * 100)}%` : failed ? "no preview" : "preview waiting"}</small></span>
+                <span>{base(s.path)}<small>{edit.clock(s.duration)}, {s.height}p {Math.round(s.fpsNum / s.fpsDen)} fps, {lost.includes(s.id) && "can't be found, "}{previews[s.id] ? "preview ready" : job?.status === "running" ? `preview ${Math.floor(job.progress * 100)}%` : failed ? "no preview" : "preview waiting"}</small></span>
                 {failed && <button onClick={() => api.buildPreviews(path, [s]).then(refresh)}>Retry</button>}
                 <IconButton icon="trash" name="Remove" onClick={() => removeSource(i)} />
               </div>

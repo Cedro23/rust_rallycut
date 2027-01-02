@@ -1,7 +1,7 @@
 // Talks to the Rust side: directly in the app, over HTTP in a browser during development.
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import type { Overlay } from "./board";
-import type { Compared, Detected, Job, Moment, Project, SightData, Source } from "./types";
+import type { Compared, Detected, Job, Moment, Project, SightData, Source, Space, TidyPlan, Versions } from "./types";
 
 const desktop = isTauri();
 
@@ -20,7 +20,27 @@ export const api = {
   save: (path: string, project: Project) => call<null>("save", { path, project }),
   probe: (paths: string[]) => call<Source[]>("probe", { paths }),
   previews: (projectPath: string, sources: Source[]) => call<Record<string, string>>("previews", { projectPath, sources }),
-  buildPreviews: (projectPath: string, sources: Source[]) => call<null>("buildPreviews", { projectPath, sources }),
+  /** `auto`: because the project was opened, so without those that were deleted on purpose. */
+  buildPreviews: (projectPath: string, sources: Source[], auto = false) => call<null>("buildPreviews", { projectPath, sources, auto }),
+  /** Makes the folder of a new day there. Returns its project file. */
+  create: (place: string, project: Project) => call<string>("create", { place, project }),
+  isTidy: (path: string) => call<boolean>("isTidy", { path }),
+  /** How large videos are, and how they can get into the folder near there. */
+  files: (near: string, paths: string[]) => call<{ bytes: number; sameDrive: boolean; inside: boolean }>("files", { near, paths }),
+  /** Puts videos into the folder of a camera: at once, or as a job when they have to be copied. */
+  bringIn: (projectPath: string, camera: string, paths: string[], copy: boolean) => call<{ paths?: string[]; job?: number }>("bringIn", { projectPath, camera, paths, copy }),
+  /** Ids of the videos that aren't where they should be. */
+  missing: (sources: Source[]) => call<string[]>("missing", { sources, paths: [] }),
+  /** Where missing videos are, by id, after the user showed some of them. */
+  relink: (sources: Source[], paths: string[]) => call<Record<string, string>>("relink", { sources, paths }),
+  space: (projectPath: string, others: string[]) => call<Space>("space", { projectPath, others }),
+  /** Into the Recycle Bin. Returns how many bytes went there. */
+  free: (projectPath: string, others: string[], what: "previews" | "footage") => call<number>("free", { projectPath, others, what }),
+  tidyPlan: (projectPath: string, others: string[]) => call<TidyPlan>("tidyPlan", { projectPath, others }),
+  tidy: (projectPath: string, others: string[]) => call<string>("tidy", { projectPath, others }),
+  versions: (path: string) => call<Versions | null>("versions", { path }),
+  /** Brings a version back, in a new day folder if `place` is given. Returns the project file. */
+  restore: (projectPath: string, key: string, file: string, place?: string) => call<string>("restore", { projectPath, key, file, ...(place && { place }) }),
   chapters: (project: Project, matchId: string, keepRate: boolean) =>
     call<{ text: string; warning: string | null; duration: number }>("chapters", { project, matchId, keepRate }),
   export: (project: Project, matchId: string, out: string, keepRate: boolean, overlay?: Overlay, result?: { image: string; thumbnail: string; seconds: number }) =>
@@ -59,28 +79,34 @@ export const mediaUrl = (path: string) => (desktop ? convertFileSrc(path) : `/me
 const projectFilter = [{ name: "RallyCut project", extensions: ["rallycut"] }];
 const videoFilter = [{ name: "Video", extensions: ["mp4", "mov", "mts", "m2ts", "mkv", "avi", "MP4", "MOV", "MTS"] }];
 
+/** In the folder of the project that is meant for it, if it has one. */
+const suggest = (project: string, folder: "Exports" | "Reports", name: string) => call<string>("suggest", { projectPath: project, folder, name }).catch(() => name);
+
 export const pick = {
   async openProject(): Promise<string | null> {
     if (!desktop) return prompt("Project file to open");
     return (await import("@tauri-apps/plugin-dialog")).open({ filters: projectFilter });
   },
-  async newProject(): Promise<string | null> {
-    if (!desktop) return prompt("Where to save the project");
-    return (await import("@tauri-apps/plugin-dialog")).save({ filters: projectFilter, defaultPath: "match day.rallycut" });
+  async folder(from?: string): Promise<string | null> {
+    if (!desktop) return prompt("Folder", from);
+    return (await import("@tauri-apps/plugin-dialog")).open({ directory: true, defaultPath: from });
   },
   async videos(): Promise<string[] | null> {
     if (!desktop) return prompt("Video files, separated by |")?.split("|") ?? null;
     return (await import("@tauri-apps/plugin-dialog")).open({ multiple: true, filters: videoFilter });
   },
-  async reportFile(name: string): Promise<string | null> {
+  async reportFile(project: string, file: string): Promise<string | null> {
+    const name = await suggest(project, "Reports", file);
     if (!desktop) return prompt("Save the report to", name);
     return (await import("@tauri-apps/plugin-dialog")).save({ filters: [{ name: "Report", extensions: ["zip"] }], defaultPath: name });
   },
-  async pictureFile(name: string): Promise<string | null> {
+  async pictureFile(project: string, file: string): Promise<string | null> {
+    const name = await suggest(project, "Exports", file);
     if (!desktop) return prompt("Save the picture to", name);
     return (await import("@tauri-apps/plugin-dialog")).save({ filters: [{ name: "JPEG picture", extensions: ["jpg"] }], defaultPath: name });
   },
-  async exportFile(name: string): Promise<string | null> {
+  async exportFile(project: string, file: string): Promise<string | null> {
+    const name = await suggest(project, "Exports", file);
     if (!desktop) return prompt("Export to", name);
     return (await import("@tauri-apps/plugin-dialog")).save({ filters: [{ name: "MP4 video", extensions: ["mp4"] }], defaultPath: name });
   },

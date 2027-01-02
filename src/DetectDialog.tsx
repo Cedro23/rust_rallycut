@@ -81,7 +81,7 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
     .then(() => { setSavedTo(""); setShared("Results copied."); }, () => setError("Couldn't copy the results."));
   const saveReport = async () => {
     const name = (match.name || "match").replace(/[<>:"/\\|?*]/g, "-");
-    let out = await pick.reportFile(`${name} report.zip`);
+    let out = await pick.reportFile(path, `${name} report.zip`);
     if (!out) return;
     if (!/\.zip$/i.test(out)) out += ".zip";
     try {

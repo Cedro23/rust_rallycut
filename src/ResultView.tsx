@@ -51,7 +51,8 @@ export function useResult(path: string, project: Project, match: Match, result: 
   };
 }
 
-export function ResultView({ project, match, result, view, playhead, onMatch, onOptions, onError }: {
+export function ResultView({ path, project, match, result, view, playhead, onMatch, onOptions, onError }: {
+  path: string;
   project: Project;
   match: Match;
   result: Result;
@@ -97,7 +98,7 @@ export function ResultView({ project, match, result, view, playhead, onMatch, on
     }
   };
   const savePicture = async () => {
-    const out = await pick.pictureFile(`${fileSafe(match.name || "match")} thumbnail.jpg`);
+    const out = await pick.pictureFile(path, `${fileSafe(match.name || "match")} thumbnail.jpg`);
     if (!out) return;
     try {
       await api.savePicture(await view.render(THUMBNAIL, 0.9), /\.jpe?g$/i.test(out) ? out : `${out}.jpg`);

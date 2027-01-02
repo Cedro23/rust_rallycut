@@ -76,7 +76,7 @@ export function ExportDialog({ path, project, match, playhead, onMargins, onMatc
   }, [project, match.id, keepRate]);
 
   const start = async () => {
-    let out = await pick.exportFile(`${fileSafe(match.name || "match")}.mp4`);
+    let out = await pick.exportFile(path, `${fileSafe(match.name || "match")}.mp4`);
     if (!out) return;
     if (!/\.mp4$/i.test(out)) out += ".mp4";
     setBusy(true);
@@ -101,7 +101,7 @@ export function ExportDialog({ path, project, match, playhead, onMargins, onMatc
           <button aria-pressed={tab === "rallies"} onClick={() => setTab("rallies")}>During the rallies</button>
           <button aria-pressed={tab === "result"} disabled={!final} title={final ? undefined : "The score of a set isn't certain yet"} onClick={() => setTab("result")}>Final score and thumbnail</button>
         </div>
-        {tab === "result" && final ? <ResultView project={project} match={match} result={final} view={end} playhead={playhead} onMatch={onMatch} onOptions={onResult} onError={setError} /> : <>
+        {tab === "result" && final ? <ResultView path={path} project={project} match={match} result={final} view={end} playhead={playhead} onMatch={onMatch} onOptions={onResult} onError={setError} /> : <>
         <div className="export-picture" style={{ aspectRatio: `${source.width} / ${source.height}` }}>
           {!still && <p className="hint">There's no preview of this moment yet.</p>}
           {still && <img src={still} alt="A moment of the match, as it will look in the video" />}
