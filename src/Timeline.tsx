@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { clock, moveEdge, rallyAt, setOf } from "./edit";
+import { clock, doubts, moveEdge, rallyAt, setOf } from "./edit";
 import { names } from "./board";
 import { Pattern } from "./MatchRow";
 import { results } from "./state";
@@ -194,6 +194,9 @@ export function Timeline({ project, match, range, time, selected, pending, onSee
             </div>
           );
         })}
+        {m && doubts(m).filter((r) => visible(r.serve, r.dead)).map((r) => (
+          <div key={r.id} data-id={r.id} className={`rally doubt${r.id === selected ? " selected" : ""}`} title="Maybe a rally" style={{ left: x(r.serve), width: Math.max(3, x(r.dead) - x(r.serve)) }} />
+        ))}
         {pending !== null && <div className="rally pending" style={{ left: x(pending), width: Math.max(2, x(time) - x(pending)) }} />}
         <div className="playhead" style={{ left: x(time) }} />
       </div>

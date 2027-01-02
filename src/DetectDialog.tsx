@@ -28,8 +28,8 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
   details: boolean;
   onMarkCourt: () => void;
   onStarted: () => void;
-  onUse: (r: Rally[]) => void;
-  onAdd: (r: Rally[]) => void;
+  onUse: (r: Rally[], maybe: Rally[]) => void;
+  onAdd: (r: Rally[], maybe: Rally[]) => void;
   onGo: (t: number) => void;
   onClose: () => void;
 }) {
@@ -107,6 +107,8 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
   );
   const s = result?.stats;
   const fresh = result && match.rallies.length ? newOnly(match, result.rallies).length : 0;
+  /** What may not be a rally at all, in places that are still free. */
+  const unsure = result ? (match.rallies.length ? newOnly(match, result.maybe) : result.maybe).length : 0;
   const check = result?.rallies.filter((r) => r.flagged).length ?? 0;
 
   // Rough time left, from how fast it went since this window has been watching.
@@ -120,13 +122,14 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
   const [tab, setTab] = useState<"rallies" | "accuracy">(details ? "accuracy" : "rallies");
   const [choice, setChoice] = useState<"add" | "replace" | null>(null);
   const mine = match.rallies.length;
-  const how = !mine ? "replace" : choice === "add" && !fresh ? "replace" : choice ?? (fresh ? "add" : null);
+  const how = !mine ? "replace" : choice === "add" && !fresh && !unsure ? "replace" : choice ?? (fresh ? "add" : null);
+  const questions = (n: number) => `${n} ${n === 1 ? "question" : "questions"}`;
   const length = match.end - match.start;
   const at = (t: number) => `${((t - match.start) / length) * 100}%`;
   const plural = (n: number) => `${n} ${n === 1 ? "rally" : "rallies"}`;
   const apply = () => {
-    if (how === "add") onAdd(result!.rallies);
-    else onUse(result!.rallies);
+    if (how === "add") onAdd(result!.rallies, result!.maybe);
+    else onUse(result!.rallies, result!.maybe);
     onClose();
   };
 
@@ -185,9 +188,11 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
                 {trouble}
                 <div className="count"><strong>{result.rallies.length}</strong><span>{result.rallies.length === 1 ? "rally" : "rallies"} found<br /><small>{check ? `${check} to check, because they are less certain` : "None look uncertain"}</small></span></div>
                 <div className="strip" role="img" aria-label="Where the rallies are in the match">
+                  {result.maybe.map((r) => <i key={r.id} className="doubt" style={{ left: at(r.serve), width: `${((r.dead - r.serve) / length) * 100}%` }} />)}
                   {result.rallies.map((r) => <i key={r.id} className={r.flagged ? "check" : ""} style={{ left: at(r.serve), width: `${((r.dead - r.serve) / length) * 100}%` }} />)}
                   {match.setStarts.map((t) => <i key={t} className="set-start" style={{ left: at(t) }} />)}
                 </div>
+                {result.maybe.length > 0 && <p className="hint">{result.maybe.length === 1 ? "1 more is probably not a rally. It comes as a question in your list, where you watch it and say" : `${result.maybe.length} more are probably not rallies. They come as questions in your list, where you watch them and say`} yes or no: {result.maybe.slice(0, 30).map((r) => go(r.serve))}</p>}
                 <label className="stack">
                   <span>Sensitivity</span>
                   <input type="range" min={0.3} max={1.6} step={0.05} value={1.9 - threshold} onChange={(e) => setThreshold(1.9 - +e.target.value)} />
@@ -203,19 +208,19 @@ export function DetectDialog({ path, project, match, job, details, onMarkCourt, 
                 {mine > 0 && (
                   <fieldset>
                     <legend>This match already has {plural(mine)}</legend>
-                    {fresh > 0 && (
+                    {fresh + unsure > 0 && (
                       <label className="choice"><input type="radio" name="how" checked={how === "add"} onChange={() => setChoice("add")} />
-                        <span>Add the {fresh} new {fresh === 1 ? "one" : "ones"}<small>Your {plural(mine)} stay exactly as they are</small></span></label>
+                        <span>{fresh ? `Add the ${fresh} new ${fresh === 1 ? "one" : "ones"}${unsure ? ` and ${questions(unsure)}` : ""}` : `Only add the ${questions(unsure)}`}<small>Your {plural(mine)} stay exactly as they are</small></span></label>
                     )}
                     <label className="choice"><input type="radio" name="how" checked={how === "replace"} onChange={() => setChoice("replace")} />
                       <span>Replace all {mine} with the {result.rallies.length} found<small>Your corrections are lost, but Undo brings them back</small></span></label>
-                    {!fresh && <p className="hint">Nothing new was found: every rally is already in your list.</p>}
+                    {!fresh && <p className="hint">No new rallies were found: every one is already in your list.</p>}
                   </fieldset>
                 )}
               </div>
               <footer>
                 <button onClick={() => ref.current!.close()}>{mine ? "Change nothing" : "Cancel"}</button>
-                <button className="primary" disabled={!result.rallies.length || !how} onClick={apply}>{how === "add" ? `Add ${plural(fresh)}` : mine ? "Replace rallies" : `Use ${result.rallies.length === 1 ? "this rally" : `these ${result.rallies.length} rallies`}`}</button>
+                <button className="primary" disabled={!result.rallies.length || !how} onClick={apply}>{how === "add" ? `Add ${fresh ? plural(fresh) : questions(unsure)}` : mine ? "Replace rallies" : `Use ${result.rallies.length === 1 ? "this rally" : `these ${result.rallies.length} rallies`}`}</button>
               </footer>
             </>
           ) : (

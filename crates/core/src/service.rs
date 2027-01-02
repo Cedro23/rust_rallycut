@@ -5,6 +5,7 @@ use crate::{
     cues::{self, Cues},
     detect, export, ffmpeg, folder,
     jobs::{Done, Jobs},
+    judge,
     people, preview,
     project::{Court, Project, Rally, Source, View},
     net,
@@ -219,6 +220,8 @@ struct AnswersArg {
 #[serde(rename_all = "camelCase")]
 struct Detected {
     rallies: Vec<Rally>,
+    /// Probably not rallies, so the user decides.
+    maybe: Vec<Rally>,
     /// Compared with the rallies already in the match, if there are any.
     stats: Option<detect::Stats>,
     /// Moments when the camera seems to have moved without a new court setup.
@@ -262,7 +265,7 @@ struct Sight {
 fn sight(a: &SightArg) -> Result<Sight, String> {
     let cams = cameras(&a.detect)?;
     let mut out = Sight { spots: vec![], flights: vec![], nets: cams.iter().map(|(t, c)| (*t, c.net())).collect(), people: vec![], ready: vec![], whistles: vec![] };
-    if let Some(c) = match_cues(&a.detect, &cams)? {
+    if let Some(Watched { cues: c, .. }) = match_cues(&a.detect, &cams)? {
         let near = |from: f64, to: f64| to > a.from - 5.0 && from < a.to + 5.0;
         out.ready = c.ready.iter().filter(|r| near(r.from, r.to)).map(|r| [r.from, r.to]).collect();
         out.whistles = c.whistles.iter().filter(|w| near(w.from, w.to)).map(|w| [w.from, w.to]).collect();
@@ -366,8 +369,8 @@ fn cameras(a: &DetectArg) -> Result<Vec<(f64, detect::Camera)>, String> {
 }
 
 /// Waiting players and the referee's whistles, in day time. None if the search hasn't looked at them yet.
-fn match_cues(a: &DetectArg, cams: &[(f64, detect::Camera)]) -> Result<Option<Cues>, String> {
-    let (mut ready, mut whistles, mut near) = (Vec::new(), Vec::new(), Vec::new());
+fn match_cues(a: &DetectArg, cams: &[(f64, detect::Camera)]) -> Result<Option<Watched>, String> {
+    let (mut ready, mut near, mut out) = (Vec::new(), Vec::new(), Watched::default());
     for (s, preview, from, to, offset) in parts(a)? {
         let Some((t0, frames, heard)) = cues::load(&s, &preview, from, to) else { return Ok(None) };
         let camera = |t: f64| cams.iter().rev().find(|(c, _)| *c <= t + t0 + offset).map_or(&cams[0].1, |(_, c)| c);
@@ -375,10 +378,12 @@ fn match_cues(a: &DetectArg, cams: &[(f64, detect::Camera)]) -> Result<Option<Cu
         let inside = |r: &cues::Ready| r.to > from && r.to < to;
         ready.extend(cues::ready(&frames, aspect, &camera).into_iter().map(|r| r.later(t0)).filter(inside).map(|r| r.later(offset)));
         near.extend(cues::near_half(&frames, &camera).into_iter().map(|n| [n[0] + t0 + offset, n[1], n[2]]));
-        whistles.extend(heard.into_iter().map(|w| sound::Whistle { from: w.from + offset, to: w.to + offset, ..w }));
+        out.moments.extend(judge::moments(&frames, aspect, &camera).into_iter().map(|m| judge::Moment { t: m.t + t0 + offset, ..m }));
+        out.heard.extend(heard.into_iter().map(|w| sound::Whistle { from: w.from + offset, to: w.to + offset, ..w }));
     }
-    let whistles = cues::ours(&whistles, &ready);
-    Ok(Some(Cues { ready, whistles, near }))
+    let whistles = cues::ours(&out.heard, &ready);
+    out.cues = Cues { ready, whistles, near };
+    Ok(Some(out))
 }
 
 /// The pictures of a match in which the user shows the ball. Once chosen, they stay the same.
@@ -414,34 +419,62 @@ struct One {
     /// The stretches of the day that it filmed.
     covers: Vec<[f64; 2]>,
 }
+/// What people and sound tell about a match.
+#[derive(Default)]
+struct Watched {
+    cues: Cues,
+    /// All whistles, also those of other courts.
+    heard: Vec<sound::Whistle>,
+    moments: Vec<judge::Moment>,
+}
+
+/// What one camera makes of the match, with everything it has.
 fn one(a: &DetectArg, threshold: f64) -> Result<One, String> {
-    let mut out = one_with(a, threshold, ball::Model::First)?;
-    if both_models(a)? {
-        out.rallies = views::agree(&out.rallies, &one_with(a, threshold, ball::Model::Second)?.rallies, threshold);
+    let (mut out, evidence) = look(a, threshold)?;
+    if out.cues {
+        judge::check(&mut out.rallies, &evidence);
     }
     Ok(out)
+}
+/// The same before the second look, with what that needs.
+fn look(a: &DetectArg, threshold: f64) -> Result<(One, judge::Evidence), String> {
+    let watched = match_cues(a, &cameras(a)?)?;
+    let searched = watched.is_some();
+    let Watched { cues, heard, moments } = watched.unwrap_or_default();
+    let (mut out, plays) = one_with(a, threshold, ball::Model::First, &cues)?;
+    let brief = |o: &One| o.rallies.iter().map(|s| [s.rally.serve, s.rally.dead, s.score]).collect::<Vec<_>>();
+    let mut evidence = judge::Evidence { plays: [plays, vec![]], found: [brief(&out), vec![]], heard, moments, cues };
+    if both_models(a)? {
+        let (second, plays) = one_with(a, threshold, ball::Model::Second, &evidence.cues)?;
+        out.rallies = views::agree(&out.rallies, &second.rallies, threshold, &evidence.cues.ready);
+        (evidence.plays[1], evidence.found[1]) = (plays, brief(&second));
+    }
+    out.cues = searched;
+    Ok((out, evidence))
 }
 /// Was the match searched with the second ball model too? Older versions only had one.
 fn both_models(a: &DetectArg) -> Result<bool, String> {
     Ok(parts(a)?.iter().all(|(s, p, from, to, _)| ball::chunks(s, *from, *to).all(|i| ball::load_from(p, ball::Model::Second, i).is_some())))
 }
-fn one_with(a: &DetectArg, threshold: f64, model: ball::Model) -> Result<One, String> {
+/// What the search finds with one ball model, and the flights it's made of.
+fn one_with(a: &DetectArg, threshold: f64, model: ball::Model, with: &Cues) -> Result<(One, Vec<detect::Play>), String> {
     let m = a.project.find_match(&a.match_id)?;
     let cams = cameras(a)?;
-    let cues = match_cues(a, &cams)?;
-    let with = cues.clone().unwrap_or_default();
-    let mut out = One { rallies: vec![], ready: with.ready.iter().filter(|r| with.sure(r)).map(|r| r.to).collect(), cues: cues.is_some(), thumbs: vec![], covers: vec![] };
+    let mut out = One { rallies: vec![], ready: with.ready.iter().filter(|r| with.sure(r)).map(|r| r.to).collect(), cues: false, thumbs: vec![], covers: vec![] };
+    let mut plays = Vec::new();
     for (s, preview, from, to, offset) in parts(a)? {
         let (t0, frames, pictures) = detect::gather_from(&s, &preview, model, from, to).ok_or("The search hasn't finished for this match.")?;
         out.covers.push([from + offset, to + offset]);
         out.thumbs.extend(pictures.into_iter().map(|(t, p)| (t + offset, p)).filter(|(t, _)| (m.start - 15.0..m.end).contains(t)));
         let local: Vec<_> = cams.iter().map(|(t, c)| (t - offset - t0, c.clone())).collect();
-        for f in detect::find(&frames, ball::fps(&s), &local, threshold, &with.since(t0 + offset)) {
+        let (found, seen) = detect::search(&frames, ball::fps(&s), &local, threshold, &with.since(t0 + offset));
+        plays.extend(seen.into_iter().map(|f| detect::Play { from: f.from + t0 + offset, to: f.to + t0 + offset, ..f }));
+        for f in found {
             let mut r = f.rally(format!("a{:x}", ((f.serve + t0 + offset) * 1000.0) as u64), t0 + offset, threshold);
             r.serve = r.serve.max(m.start);
             r.dead = r.dead.min(m.end);
             if r.dead - r.serve > 0.3 {
-                out.rallies.push(Sighting { rally: r, score: f.score, alone: f.alone });
+                out.rallies.push(Sighting { rally: r, score: f.score, alone: f.alone, real: 1.0 });
             }
         }
     }
@@ -453,16 +486,35 @@ fn one_with(a: &DetectArg, threshold: f64, model: ball::Model) -> Result<One, St
             r.rally.flagged |= r.alone;
         }
     }
-    Ok(out)
+    Ok((out, plays))
 }
 
+/// For training the second look: what it sees of every match, next to the rallies
+/// that the user corrected.
+pub fn examples(path: &Path) -> Result<Value, String> {
+    let project = Project::load(path)?;
+    let mut out = Vec::new();
+    for m in &project.matches {
+        let a = DetectArg { project_path: path.into(), project: project.clone(), match_id: m.id.clone(), threshold: None, view: None, together: false };
+        let (one, evidence) = look(&a, detect::DEFAULT_THRESHOLD)?;
+        let rallies: Vec<_> = one.rallies.iter().zip(evidence.look(&one.rallies)).map(|(s, l)| {
+            let marked = m.rallies.iter().find(|r| r.dead.min(s.rally.dead) - r.serve.max(s.rally.serve) > 0.3);
+            json!({
+                "serve": s.rally.serve, "dead": s.rally.dead, "marked": marked.map(|r| [r.serve, r.dead]), "flagged": s.rally.flagged,
+                "p": judge::real(&l), "shorter": judge::shorter(s.rally.dead, &l), "look": l,
+            })
+        }).collect();
+        out.push(json!({ "name": m.name, "start": m.start, "marked": m.rallies.iter().map(|r| [r.serve, r.dead]).collect::<Vec<_>>(), "rallies": rallies }));
+    }
+    Ok(Value::from(out))
+}
 fn detected(a: &DetectArg) -> Result<Detected, String> {
     let m = a.project.find_match(&a.match_id)?;
     let threshold = a.threshold.unwrap_or(detect::DEFAULT_THRESHOLD);
     let main = one(&a.seen_from(None), threshold)?;
     let mut all = main.rallies.clone();
     let mut ready = main.ready.clone();
-    let list = |s: &[Sighting]| s.iter().map(|s| s.rally.clone()).collect::<Vec<Rally>>();
+    let list = |s: &[Sighting]| s.iter().filter(|s| s.real >= judge::MAYBE).map(|s| s.rally.clone()).collect::<Vec<Rally>>();
     let stats = |r: &[Rally]| (!m.rallies.is_empty()).then(|| detect::compare(r, &m.rallies));
     let (mut compared, mut missing) = (Vec::new(), Vec::new());
     if a.together {
@@ -491,10 +543,11 @@ fn detected(a: &DetectArg) -> Result<Detected, String> {
         }
     }
     let rallies = list(&all);
+    let maybe: Vec<Rally> = all.iter().filter(|s| s.real < judge::MAYBE).map(|s| s.rally.clone()).collect();
     ready.sort_by(f64::total_cmp);
-    let waiting = ready.into_iter().filter(|t| !rallies.iter().any(|r| r.serve - 4.0 < *t && *t < r.dead + 2.0)).collect();
+    let waiting = ready.into_iter().filter(|t| !rallies.iter().chain(&maybe).any(|r| r.serve - 4.0 < *t && *t < r.dead + 2.0)).collect();
     let camera_moved = moved(&main.thumbs, &m.courts, m.end);
-    Ok(Detected { stats: stats(&rallies), rallies, camera_moved, cues: main.cues, both_models: both_models(&a.seen_from(None))?, waiting, compared, missing })
+    Ok(Detected { stats: stats(&rallies), rallies, maybe, camera_moved, cues: main.cues, both_models: both_models(&a.seen_from(None))?, waiting, compared, missing })
 }
 
 /// When the camera no longer stood as it did when the court was marked.
@@ -710,13 +763,14 @@ impl Service {
                 let marked = &a.project.find_match(&a.match_id)?.rallies;
                 let threshold = a.threshold.unwrap_or(detect::DEFAULT_THRESHOLD);
                 let row = |name: &str, o: One| {
-                    let r: Vec<Rally> = o.rallies.into_iter().map(|s| s.rally).collect();
+                    let r: Vec<Rally> = o.rallies.into_iter().filter(|s| s.real >= judge::MAYBE).map(|s| s.rally).collect();
                     Compared { name: name.into(), rallies: r.len(), stats: (!marked.is_empty()).then(|| detect::compare(&r, marked)) }
                 };
+                let cues = match_cues(&a, &cameras(&a)?)?.unwrap_or_default().cues;
                 reply(if both_models(&a)? {
                     vec![
-                        row("First model", one_with(&a, threshold, ball::Model::First)?),
-                        row("Second model", one_with(&a, threshold, ball::Model::Second)?),
+                        row("First model", one_with(&a, threshold, ball::Model::First, &cues)?.0),
+                        row("Second model", one_with(&a, threshold, ball::Model::Second, &cues)?.0),
                         row("Both together", one(&a, threshold)?),
                     ]
                 } else {

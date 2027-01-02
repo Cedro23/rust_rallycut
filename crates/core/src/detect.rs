@@ -901,12 +901,50 @@ fn drop_lonely(all: Vec<Found>, threshold: f64) -> Vec<Found> {
     groups.into_iter().enumerate().filter(|(i, g)| *i == 0 || *i == last || !doubtful(g)).flat_map(|(_, g)| g).collect()
 }
 
-/// Rallies in a continuous stretch of one file. Times are seconds from its first
-/// frame. `cameras` are the court setups with the time they start.
-pub fn find(frames: &[Frame], fps: f64, cameras: &[(f64, Camera)], threshold: f64, cues: &Cues) -> Vec<Found> {
-    let Some((_, first)) = cameras.first() else { return vec![] };
+/// A flight of our ball, for the check in `judge`.
+#[derive(Clone, Debug)]
+pub struct Play {
+    pub from: f64,
+    pub to: f64,
+    /// Pictures with the ball.
+    pub seen: usize,
+    /// Where it starts and ends, in metres.
+    pub a: [f64; 3],
+    pub b: [f64; 3],
+    /// Speed at the start, in m/s.
+    pub v: [f64; 3],
+    /// The same in the picture.
+    pub p0: [f64; 2],
+    pub p1: [f64; 2],
+    pub top: f64,
+    pub size: f64,
+    /// How well it fits a flight, and by how many pixels it's off.
+    pub score: f64,
+    pub error: f64,
+    /// How much it looks like a serve.
+    pub serve: f64,
+    /// Thrown up for a serve.
+    pub service: bool,
+}
+
+/// Rallies in a continuous stretch of one file, and the flights of the ball on our
+/// court. Times are seconds from its first frame. `cameras` are the court setups
+/// with the time they start.
+pub fn search(frames: &[Frame], fps: f64, cameras: &[(f64, Camera)], threshold: f64, cues: &Cues) -> (Vec<Found>, Vec<Play>) {
+    let Some((_, first)) = cameras.first() else { return (vec![], vec![]) };
     let camera = |t: f64| cameras.iter().rev().find(|(from, _)| *from <= t).map_or(first, |(_, c)| c);
-    rallies(&flights(frames, fps, first.height, &|f| camera(f as f64 / fps)), &camera, threshold, cues, None)
+    let all = flights(frames, fps, first.height, &|f| camera(f as f64 / fps));
+    let plays = all.iter().enumerate().filter(|(_, f)| near_court(f.a) && near_court(f.b)).map(|(i, f)| {
+        let (cam, before) = (camera(f.t0), &all[all.partition_point(|g| g.t0 < f.t0 - 4.0)..=i]);
+        Play {
+            from: f.t0, to: f.t1, seen: f.dots.len(), a: f.a, b: f.b, v: f.v, p0: f.p0, p1: f.p1, top: f.top, size: f.dots[0].size, score: f.score, error: f.error,
+            serve: serve(before, f, cam).score, service: service_toss(before, f, cam.focal),
+        }
+    }).collect();
+    (rallies(&all, &camera, threshold, cues, None), plays)
+}
+pub fn find(frames: &[Frame], fps: f64, cameras: &[(f64, Camera)], threshold: f64, cues: &Cues) -> Vec<Found> {
+    search(frames, fps, cameras, threshold, cues).0
 }
 
 /// A rally with its flights as the rules leave it: serve, end, and what the check looks at.

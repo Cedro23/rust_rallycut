@@ -122,6 +122,9 @@ pub struct Match {
     #[serde(default)]
     pub exported: Option<Exported>,
     pub rallies: Vec<Rally>,
+    /// Found by the search but probably not rallies. They aren't in the video until someone says yes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub maybe: Vec<Rally>,
     pub courts: Vec<Court>,
     /// The court in the picture of each extra camera, by its id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

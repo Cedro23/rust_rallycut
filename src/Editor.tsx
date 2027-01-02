@@ -19,10 +19,10 @@ import { CamerasPanel } from "./CamerasPanel";
 import { ViewPicture } from "./ViewPicture";
 import * as views from "./views";
 import { MatchRange, MatchSettings } from "./MatchSettings";
-import { RallyList, RallyTools, type Show } from "./RallyPanel";
+import { DoubtTools, RallyList, RallyTools, type Show } from "./RallyPanel";
 import { checkForUpdate } from "./Updater";
 import { MatchRow } from "./MatchRow";
-import { exportKey, nextMatch, state } from "./state";
+import { exportKey, nextMatch, state, toCheck } from "./state";
 import { Timeline } from "./Timeline";
 import type { Corners, Job, Match, Project, Side, View } from "./types";
 import { version } from "../package.json";
@@ -99,6 +99,7 @@ export function Editor({ path, initial, first, arriving, saveRef, onClose }: { p
   const focus: views.Focus = !extra.length ? "main" : focused === "all" || focused === "main" || extra.some((v) => v.id === focused) ? focused : "all";
   const match = project.matches.find((m) => m.id === matchId) ?? null;
   const rally = match?.rallies.find((r) => r.id === rallyId) ?? null;
+  const doubt = (match && edit.doubts(match).find((r) => r.id === rallyId)) ?? null;
   const day = edit.dayLength(project);
   const clips = useMemo(() => (match ? edit.clips(match, project.margins, !project.scoreboard?.off) : []), [match, project.margins, project.scoreboard]);
 
@@ -323,8 +324,9 @@ export function Editor({ path, initial, first, arriving, saveRef, onClose }: { p
   const seek = (t: number) => player.current?.seek(Math.min(range[1], Math.max(range[0], t)));
   const selectRally = useCallback((id: string) => {
     setRallyId(id);
-    const m = latest.current.matches.find((x) => x.rallies.some((r) => r.id === id));
-    const r = m?.rallies.find((x) => x.id === id);
+    const all = (x: Match) => [...x.rallies, ...(x.maybe ?? [])];
+    const m = latest.current.matches.find((x) => all(x).some((r) => r.id === id));
+    const r = m && all(m).find((x) => x.id === id);
     if (m && r) player.current?.seek(Math.max(m.start, r.serve - latest.current.margins.before));
   }, []);
   const goTo = useCallback((t: number) => {
@@ -342,9 +344,10 @@ export function Editor({ path, initial, first, arriving, saveRef, onClose }: { p
   };
   const neighbour = (dir: 1 | -1) => {
     // With "To check" or "Suggested" on, the arrows only go to those rallies.
-    const how = showing === "suggested" ? endings(need()) : null;
-    const list = need().rallies.filter((r) => (how ? how.get(r.id)?.suggested : showing === "all" || r.flagged));
-    const from = rally?.serve ?? time;
+    const m = need();
+    const how = showing === "suggested" ? endings(m) : null;
+    const list = how ? m.rallies.filter((r) => how.get(r.id)?.suggested) : showing === "all" ? [...m.rallies, ...edit.doubts(m)].sort((a, b) => a.serve - b.serve) : toCheck(m);
+    const from = (rally ?? doubt)?.serve ?? time;
     const next = dir > 0 ? list.find((r) => r.serve > from) : list.findLast((r) => r.serve < from);
     if (next) selectRally(next.id);
   };
@@ -373,6 +376,11 @@ export function Editor({ path, initial, first, arriving, saveRef, onClose }: { p
     setMatchId(r.id);
     setRallyId(null);
   };
+  /** Whether something the search wasn't sure of is a rally. */
+  const answer = (id: string, yes: boolean) => {
+    setMatch((yes ? edit.acceptDoubt : edit.dropDoubt)(need(), id));
+    setRallyId(yes ? id : null);
+  };
   const actions: Record<string, () => void> = {
     " ": () => player.current?.toggle(),
     s: () => {
@@ -397,6 +405,7 @@ export function Editor({ path, initial, first, arriving, saveRef, onClose }: { p
     m: () => setMatch(edit.mergeNext(need(), needRally())),
     delete: () => {
       const m = need();
+      if (doubt) return answer(doubt.id, false);
       const id = needRally();
       const i = m.rallies.findIndex((r) => r.id === id);
       setMatch(edit.removeRally(m, id));
@@ -407,6 +416,7 @@ export function Editor({ path, initial, first, arriving, saveRef, onClose }: { p
     f: () => setMatch(edit.toggleFlag(need(), needRally())),
     r: () => setMatch(edit.toggleNoPoint(need(), needRally())),
     e: () => {
+      if (doubt) return answer(doubt.id, true);
       const id = needRally();
       if (!endings(need()).get(id)?.suggested) throw new Error("There's no suggestion for this rally.");
       setMatch(confirm(need(), id));
@@ -461,6 +471,11 @@ export function Editor({ path, initial, first, arriving, saveRef, onClose }: { p
   const removeSet = useCallback((i: number) => match && setMatch({ ...match, setStarts: match.setStarts.filter((_, k) => k !== i) }), [match, setMatch]);
 
   const moveEdge = (edge: "start" | "end") => () => match && attempt(() => commit(edit.moveMatchEdge(project, match.id, edge, time)));
+  const answerRow = useCallback((id: string, yes: boolean) => {
+    if (!match) return;
+    setMatch((yes ? edit.acceptDoubt : edit.dropDoubt)(match, id));
+    setRallyId((now) => (yes ? id : now === id ? null : now));
+  }, [match, setMatch]);
   const confirmAll = useCallback(() => match && setMatch(confirm(match)), [match, setMatch]);
   const swapEnds = useCallback((set: number) => match && setMatch(edit.swapEnds(match, set)), [match, setMatch]);
   const tieBreak = useCallback((at: number | null) => match && setMatch(edit.setTieBreak(match, at)), [match, setMatch]);
@@ -506,11 +521,11 @@ export function Editor({ path, initial, first, arriving, saveRef, onClose }: { p
   const progress = match && state(match, project);
   const check = () => {
     if (!match || !progress) return;
-    const flagged = match.rallies.filter((r) => r.flagged);
+    const flagged = toCheck(match);
     setPanel("rallies");
     setShowing(flagged.length ? "flagged" : "all");
     // The next one from here, so pressing it again goes on.
-    const id = (flagged.find((r) => r.serve > (rally?.serve ?? -1)) ?? flagged[0])?.id ?? progress.select;
+    const id = (flagged.find((r) => r.serve > ((rally ?? doubt)?.serve ?? -1)) ?? flagged[0])?.id ?? progress.select;
     if (id) selectRally(id);
   };
   const toggleByHand = () => setByHand((v) => {
@@ -690,8 +705,8 @@ export function Editor({ path, initial, first, arriving, saveRef, onClose }: { p
             onDelete={() => { commit({ ...project, matches: project.matches.filter((m) => m.id !== match.id) }); selectMatch(null); setNote(`${match.name || "The match"} was deleted. Undo brings it back.`); }} />
         ) : match.rallies.length ? (
           <>
-            {rally ? <RallyTools match={match} rally={rally} run={run} onSide={setSide} onScore={(score) => setMatch(edit.setScoreBefore(match, rally.id, score))} onHow={(how) => setMatch(setHow(match, rally.id, how))} /> : <p className="hint tools">Select a rally to change it, or press ↓ for the next one.</p>}
-            <RallyList match={match} selected={rallyId} showing={showing} onShow={setShowing} onConfirmAll={confirmAll} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} onStartSet={startSet} onSwapEnds={swapEnds} onEndsChange={endsChange} onTieBreak={tieBreak} waiting={moments} />
+            {rally ? <RallyTools match={match} rally={rally} run={run} onSide={setSide} onScore={(score) => setMatch(edit.setScoreBefore(match, rally.id, score))} onHow={(how) => setMatch(setHow(match, rally.id, how))} /> : doubt ? <DoubtTools match={match} doubt={doubt} onAnswer={(yes) => attempt(() => answer(doubt.id, yes))} /> : <p className="hint tools">Select a rally to change it, or press ↓ for the next one.</p>}
+            <RallyList match={match} selected={rallyId} showing={showing} onShow={setShowing} onConfirmAll={confirmAll} onSelect={selectRally} onGo={goTo} onRemoveSet={removeSet} onStartSet={startSet} onSwapEnds={swapEnds} onEndsChange={endsChange} onTieBreak={tieBreak} waiting={moments} onAnswer={answerRow} />
           </>
         ) : (
           <div className="settings">
@@ -762,7 +777,7 @@ export function Editor({ path, initial, first, arriving, saveRef, onClose }: { p
       {detecting && match && (
         <DetectDialog path={path} project={project} match={match} job={jobs.findLast((j) => j.kind === "detect" && j.target === match.id)}
           details={detecting === "details"} onMarkCourt={markCourt}
-          onStarted={refresh} onUse={(r) => { setMatch(edit.useDetected(match, r)); setRallyId(null); }} onAdd={(r) => setMatch(edit.addDetected(match, r))} onGo={seek} onClose={() => setDetecting(false)} />
+          onStarted={refresh} onUse={(r, maybe) => { setMatch(edit.useDetected(match, r, maybe)); setRallyId(null); }} onAdd={(r, maybe) => setMatch(edit.addDetected(match, r, maybe))} onGo={seek} onClose={() => setDetecting(false)} />
       )}
       {exporting && match && <ExportDialog path={path} project={project} match={match} playhead={time} onResult={(result) => commit({ ...project, result })} onStarted={(job) => { exportsBegun.set(job, exportKey(match, project)); void refresh(); }} onMargins={(margins) => commit({ ...project, margins })} onMatch={setMatch} onScoreboard={(scoreboard) => commit({ ...project, scoreboard })} onClose={() => setExporting(false)} />}
     </div>

@@ -1,7 +1,8 @@
 // How far a match is on its way to a finished video.
 import { byTeam, nearTeams } from "./board";
+import { doubts } from "./edit";
 import { scores } from "./score";
-import type { Match, Project } from "./types";
+import type { Match, Project, Rally } from "./types";
 
 export type Step = "court" | "rallies" | "check" | "export" | "done";
 export interface State {
@@ -25,11 +26,14 @@ export function exportKey(m: Match, p: Project): string {
   return `${text.length}-${h.toString(36)}`;
 }
 
+/** The rallies that need a look, with the ones that may not be rallies at all. */
+export const toCheck = (m: Match): Rally[] => [...m.rallies.filter((r) => r.flagged), ...doubts(m)].sort((a, b) => a.serve - b.serve);
+
 export function state(m: Match, p: Project): State {
   // Exported as it is, so whatever looks odd was fine.
   if (m.exported && m.exported.key === exportKey(m, p)) return { step: "done", text: "Exported" };
   if (!m.rallies.length) return m.courts.length ? { step: "rallies", text: "Find its rallies" } : { step: "court", text: "Mark the court" };
-  const flagged = m.rallies.filter((r) => r.flagged);
+  const flagged = toCheck(m);
   if (flagged.length) return { step: "check", text: `Check ${flagged.length} ${flagged.length === 1 ? "rally" : "rallies"}`, select: flagged[0].id };
   const list = scores(m);
   const odd = list.findIndex((s) => !s?.final);

@@ -76,24 +76,46 @@ export const setTieBreak = (m: Match, at: number | null): Match => ({ ...m, tieB
 export const setEndsChange = (m: Match, at: number | null): Match => ({ ...m, endsChangeAt: at });
 export const toggleNoPoint = (m: Match, id: string) => patch(m, id, { noPoint: !get(m, id).r.noPoint });
 
+const meets = (a: Rally, b: Rally) => a.serve < b.dead && a.dead > b.serve;
+/** What may be a rally and still needs an answer. */
+export const doubts = (m: Match): Rally[] => (m.maybe ?? []).filter((d) => d.serve >= m.start && d.dead <= m.end && !m.rallies.some((r) => meets(r, d)));
+const fresh = (rallies: Rally[]) => rallies.map((r) => ({ ...r, id: newId() }));
+/** It was a rally after all. */
+export function acceptDoubt(m: Match, id: string): Match {
+  const d = doubts(m).find((x) => x.id === id);
+  if (!d) throw new Error("There's already a rally there.");
+  return { ...dropDoubt(m, id), rallies: [...m.rallies, { ...d, flagged: false }].sort(byServe) };
+}
+export const dropDoubt = (m: Match, id: string): Match => ({ ...m, maybe: (m.maybe ?? []).filter((d) => d.id !== id) });
+/** The doubtful ones by the rally they come before ("" at the end). */
+export function doubtsBefore(m: Match): Map<string, Rally[]> {
+  const out = new Map<string, Rally[]>();
+  for (const d of doubts(m)) {
+    const next = m.rallies.find((r) => r.serve > d.serve)?.id ?? "";
+    out.set(next, [...(out.get(next) ?? []), d]);
+  }
+  return out;
+}
+
 /** Swaps in detected rallies. Set starts follow the nearest new serve, so sets stay where they were. */
-export function useDetected(m: Match, rallies: Rally[]): Match {
+export function useDetected(m: Match, rallies: Rally[], maybe: Rally[] = []): Match {
   // What was entered by hand stays with its rally.
   const list = rallies.map((r) => ({ ...r, id: newId(), scoreBefore: m.rallies.find((x) => x.scoreBefore && r.serve < x.dead && r.dead > x.serve)?.scoreBefore ?? null , how: m.rallies.find((x) => x.how && r.serve < x.dead && r.dead > x.serve)?.how ?? null })).sort(byServe);
   const snap = (t: number) => {
     const near = [...list].sort((a, b) => Math.abs(a.serve - t) - Math.abs(b.serve - t))[0];
     return near && Math.abs(near.serve - t) < 5 ? near.serve : t;
   };
-  return { ...m, rallies: list, ...(m.tieBreakAt && { tieBreakAt: snap(m.tieBreakAt) }), ...(m.endsChangeAt && { endsChangeAt: snap(m.endsChangeAt) }), setStarts: [...new Set(m.setStarts.map(snap))].sort((a, b) => a - b) };
+  return { ...m, rallies: list, maybe: fresh(maybe), ...(m.tieBreakAt && { tieBreakAt: snap(m.tieBreakAt) }), ...(m.endsChangeAt && { endsChangeAt: snap(m.endsChangeAt) }), setStarts: [...new Set(m.setStarts.map(snap))].sort((a, b) => a - b) };
 }
 
 /** Detected rallies in places where the match has none yet. */
-export const newOnly = (m: Match, rallies: Rally[]) => rallies.filter((r) => !m.rallies.some((x) => r.serve < x.dead && r.dead > x.serve));
+export const newOnly = (m: Match, rallies: Rally[]) => rallies.filter((r) => !m.rallies.some((x) => meets(r, x)));
 
 /** Adds those without touching what is already there. */
-export const addDetected = (m: Match, rallies: Rally[]): Match => ({
+export const addDetected = (m: Match, rallies: Rally[], maybe: Rally[] = []): Match => ({
   ...m,
-  rallies: [...m.rallies, ...newOnly(m, rallies).map((r) => ({ ...r, id: newId() }))].sort(byServe),
+  rallies: [...m.rallies, ...fresh(newOnly(m, rallies))].sort(byServe),
+  maybe: fresh(newOnly(m, maybe)),
 });
 
 /** Starts a new set at a time, or removes that set start if it is already there. */
@@ -113,7 +135,8 @@ export function setCourt(m: Match, from: number, corners: Court["corners"]): Mat
   const keep = m.courts.filter((c) => !(active && c === active && Math.abs(c.from - at) < 1));
   return { ...m, courts: [...keep, { from: at, corners }].sort((a, b) => a.from - b.from) };
 }
-export const courtAt = (m: Match, t: number) => m.courts.findLast((c) => c.from <= t + 1e-6);
+/** The first one also counts before it: a video can stop on a picture just before the start. */
+export const courtAt = (m: Match, t: number): Court | undefined => m.courts.findLast((c) => c.from <= t + 1e-6) ?? m.courts[0];
 
 /** New match from `t` to the next one, shortening the match it was in. */
 export function addMatch(p: Project, t: number): { project: Project; id: string } {
@@ -160,7 +183,7 @@ export function longGaps(m: Match): Map<string, number> {
 export function openMoments(m: Match, waiting: number[]): Map<string, number[]> {
   const out = new Map<string, number[]>();
   for (const t of waiting) {
-    if (t < m.start || t > m.end || m.rallies.some((r) => r.serve - 4 < t && t < r.dead + 2)) continue;
+    if (t < m.start || t > m.end || [...m.rallies, ...doubts(m)].some((r) => r.serve - 4 < t && t < r.dead + 2)) continue;
     const next = m.rallies.find((r) => r.serve > t)?.id ?? "";
     out.set(next, [...(out.get(next) ?? []), t]);
   }
@@ -175,6 +198,7 @@ export function describe(m: Match, d: Detected, threshold: number, version: stri
   const lines = [
     `RallyCut ${version}, ${m.name} (${clock(m.end - m.start)} long)`,
     `Rallies found: ${d.rallies.length}, of which ${d.rallies.filter((r) => r.flagged).length} flagged for checking`,
+    `Too doubtful, left as a question: ${list(d.maybe.map((r) => r.serve))}`,
     `Threshold: ${threshold.toFixed(2)}`,
   ];
   if (s) {

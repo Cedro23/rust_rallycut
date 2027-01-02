@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, message, pick, showInFolder } from "./api";
 import { board, corner, names, render } from "./board";
 import { BoardOverlay } from "./BoardView";
-import { clock, locate } from "./edit";
+import { clock, doubts, locate } from "./edit";
 import { result as resultOf } from "./result";
 import { fileSafe, ResultView, THUMBNAIL, useResult } from "./ResultView";
 import { show } from "./score";
@@ -43,6 +43,7 @@ export function ExportDialog({ path, project, match, playhead, onMargins, onMatc
   const [busy, setBusy] = useState(false);
   const confirm = useRef<HTMLButtonElement>(null);
   const flagged = match.rallies.filter((r) => r.flagged).length;
+  const unsure = doubts(match).length;
   const on = !project.scoreboard?.off;
   const at = corner(project.scoreboard);
   const all = useMemo(() => board(match, project.margins), [match, project.margins]);
@@ -155,6 +156,7 @@ export function ExportDialog({ path, project, match, playhead, onMargins, onMatc
       )}
       {!!seconds && <p className="hint">The final score is also saved as a picture next to the video, for its thumbnail.</p>}
       {flagged > 0 && <p className="notice">{flagged} {flagged === 1 ? "rally is" : "rallies are"} still flagged for checking.</p>}
+      {unsure > 0 && <p className="notice">{unsure} {unsure === 1 ? "moment that may be a rally isn't" : "moments that may be rallies aren't"} in the video, because nobody said yes to {unsure === 1 ? "it" : "them"}.</p>}
       {error && <p className="notice" role="alert">{error}</p>}
       </div>
       </div>

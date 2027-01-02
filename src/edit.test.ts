@@ -66,7 +66,7 @@ it("knows which rally is on screen", () => {
 it("describes a result with times from the start of the match", () => {
   const m = { ...withRallies([75, 80]), name: "Match 1", start: 10 };
   const stats = { compared: 1, found: 0, missed: [75], extra: [], startError: 0, endError: 0, worstStart: 0, worstEnd: 0 };
-  const text = e.describe(m, { rallies: [], stats, cameraMoved: [], cues: false, waiting: [], compared: [], missing: [], bothModels: true }, 1, "0");
+  const text = e.describe(m, { rallies: [], maybe: [], stats, cameraMoved: [], cues: false, waiting: [], compared: [], missing: [], bothModels: true }, 1, "0");
   expect(text).toContain("Missed: 1:05.0\nNot in the list: none");
 });
 
@@ -122,4 +122,26 @@ it("leaves rallies without a point out of the video", () => {
   const m = withRallies([10, 20], [40, 50], [70, 80]);
   const n = e.toggleNoPoint(m, m.rallies[1].id);
   expect(e.clips(n, { before: 2, after: 1 }).map((c) => c.start)).toEqual([8, 68]);
+});
+
+it("asks about doubtful rallies until there's an answer", () => {
+  const found = (id: string, serve: number, dead: number) => ({ id, serve, dead, serving: "far" as const, origin: "auto" as const, confidence: 0.4, flagged: true });
+  let m = e.useDetected(base, [found("a", 10, 15), found("b", 40, 45)], [found("c", 25, 27), found("d", 60, 62)]);
+  expect(e.doubts(m).map((d) => d.serve)).toEqual([25, 60]);
+  expect([...e.doubtsBefore(m)].map(([id, d]) => [m.rallies.find((r) => r.id === id)?.serve, d.map((x) => x.serve)])).toEqual([[40, [25]], [undefined, [60]]]);
+  // Yes makes it a rally that is already checked, No makes it go away.
+  const [c, d] = e.doubts(m).map((x) => x.id);
+  m = e.acceptDoubt(m, c);
+  expect(m.rallies.map((r) => [r.serve, r.flagged])).toEqual([[10, true], [25, false], [40, true]]);
+  expect(e.doubts(e.dropDoubt(m, d))).toEqual([]);
+  // A rally marked there by hand answers it too.
+  expect(e.doubts(e.addRally(m, 59, 63).match)).toEqual([]);
+  // Adding to a corrected list only asks about places that are still free.
+  expect(e.doubts(e.addDetected({ ...m, maybe: [] }, [], [found("c", 25, 27), found("d", 60, 62)])).map((x) => x.serve)).toEqual([60]);
+});
+
+it("knows the court just before the start of the match", () => {
+  const m = e.setCourt({ ...base, start: 10 }, 50, [[0, 1], [1, 1], [1, 0], [0, 0]]);
+  expect(e.courtAt(m, 9.99)).toBe(m.courts[0]);
+  expect(e.courtAt(base, 5)).toBeUndefined();
 });

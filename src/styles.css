@@ -290,6 +290,7 @@ dialog input { width: 70px; }
 .find .strip { position: relative; height: 30px; background: var(--bg); border-radius: 5px; overflow: hidden; }
 .find .strip i { position: absolute; top: 5px; bottom: 5px; min-width: 2px; background: var(--rally); border-radius: 1px; }
 .find .strip i.check { background: var(--warn); min-width: 3px; }
+.find .strip i.doubt { background: none; border: 1px solid var(--warn); min-width: 3px; }
 .find .strip i.set-start { top: 0; bottom: 0; width: 2px; min-width: 0; background: #fff; }
 .find .stack { display: grid; gap: 4px; justify-content: stretch; align-items: stretch; }
 .find .stack input { width: 100%; padding: 0; accent-color: var(--text); }
@@ -304,7 +305,7 @@ table { border-collapse: collapse; width: 100%; background: var(--bg); border-ra
 caption { text-align: left; color: var(--dim); font-size: 12px; padding-bottom: 6px; }
 th { text-align: left; font-weight: 400; color: var(--dim); white-space: nowrap; vertical-align: top; }
 th, td { padding: 5px 10px; }
-td .link, .notice .link { margin-right: 10px; }
+td .link, .notice .link, .find .hint .link { margin-right: 10px; }
 .link.path { display: inline; padding: 0; min-height: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .find td { overflow-wrap: anywhere; }
 dl { margin: 0; display: grid; gap: 6px; }
@@ -353,6 +354,14 @@ dd { margin: 0; }
 .gap { width: 100%; min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 11px; border: 0; background: none; color: var(--dim); font-size: 12px; text-align: left; }
 .gap span:last-child { margin-left: auto; text-decoration: underline; }
 .gap:hover { color: var(--text); }
+/* Something the search isn't sure of: a question until it's answered, dashed like the other suggestions. */
+.doubt:not(.rally, i) { display: flex; align-items: center; gap: 4px; height: 36px; margin: 1px 0; padding: 0 4px 0 0; border: 1px dashed #7b8594; border-radius: 6px; }
+.doubt > button { height: 26px; min-width: 40px; padding: 0 8px; font-size: 12px; }
+.doubt > button:first-child { flex: 1; min-width: 0; height: 100%; display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 4px; padding: 0 0 0 38px; border: 0; background: none; text-align: left; font-size: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.doubt > button:first-child span:last-child { overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 12px; font-style: italic; }
+.doubt.selected { border-style: solid; border-color: #fff; background: #39414d; }
+.rally.doubt { background: none; border: 1px dashed var(--warn); }
+.rally.doubt.selected { background: none; }
 .how { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 12px; border: 1px dashed #7b8594; border-radius: 6px; }
 .how span { flex: 1; font-weight: 600; }
 .how button, .how-toggle { height: 30px; font-size: 13px; }

@@ -43,7 +43,7 @@ fn project(dir: &Path) -> Project {
             swapped_sets: vec![], ends_change_at: None, tie_break_at: None, exported: None, cover: None,
             // The second rally runs across the two files.
             rallies: vec![Rally { how: Some("ace".into()), ..rally(3.0, 4.0) }, rally(9.0, 11.0), rally(16.0, 17.0)],
-            courts: vec![], view_courts: Default::default(),
+            maybe: vec![], courts: vec![], view_courts: Default::default(),
         }],
         margins: Margins { before: 1.0, after: 1.0 },
         scoreboard: Default::default(),
@@ -121,7 +121,7 @@ fn preview_keeps_time() {
 fn close_rallies_are_joined_and_sets_are_kept_apart() {
     let mut m = Match {
         id: "m".into(), name: "".into(), team_a: "".into(), team_b: "".into(), start: 0.0, end: 100.0,
-        set_starts: vec![], swapped_sets: vec![], ends_change_at: None, tie_break_at: None, exported: None, cover: None, rallies: vec![rally(10.0, 12.0), rally(14.0, 16.0)], courts: vec![], view_courts: Default::default(),
+        set_starts: vec![], swapped_sets: vec![], ends_change_at: None, tie_break_at: None, exported: None, cover: None, rallies: vec![rally(10.0, 12.0), rally(14.0, 16.0)], maybe: vec![], courts: vec![], view_courts: Default::default(),
     };
     let margins = Margins { before: 2.0, after: 1.5 };
     assert_eq!(m.clips(margins, false), [Clip { start: 8.0, end: 17.5, set: 1 }]);

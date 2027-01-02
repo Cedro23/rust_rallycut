@@ -19,6 +19,8 @@ it("tells what a match still needs, one step at a time", () => {
   expect(results(short)).toEqual([null]);
   short.rallies[1].flagged = true;
   expect(state(short).text).toBe("Check 1 rally");
+  short.maybe = [{ ...short.rallies[1], id: "q", serve: 27, dead: 29 }];
+  expect(state(short)).toEqual({ step: "check", text: "Check 2 rallies", select: "1" });
   expect(results(empty)).toEqual([]);
 });
 it("is ready when every set has a possible final score", () => {

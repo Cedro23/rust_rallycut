@@ -150,7 +150,7 @@ fn a_camera_at_the_other_end_adds_what_the_main_one_missed() {
     play(100.0, true, true);
     let look = |v: &[Frame]| -> Vec<Sighting> {
         find(v, FPS, &[(0.0, cam.clone())], DEFAULT_THRESHOLD, &Default::default()).iter()
-            .map(|f| Sighting { rally: f.rally(format!("a{}", f.serve), 0.0, DEFAULT_THRESHOLD), score: f.score, alone: f.alone }).collect()
+            .map(|f| Sighting { rally: f.rally(format!("a{}", f.serve), 0.0, DEFAULT_THRESHOLD), score: f.score, alone: f.alone, real: 1.0 }).collect()
     };
     let (a, b) = (look(&main), look(&extra));
     assert_eq!((a.len(), b.len()), (3, 4), "{a:#?} {b:#?}");

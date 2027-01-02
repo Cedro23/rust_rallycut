@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useRef, useState } from "react";
 import { byTeam, names, nearTeamAt, nearTeams, type Team } from "./board";
-import { clock, longGaps, openMoments, setOf } from "./edit";
+import { clock, doubts, doubtsBefore, longGaps, openMoments, setOf } from "./edit";
 import { choice, endings, HOW } from "./events";
 import { Icon, IconButton, type IconName } from "./Icons";
 import { scores } from "./score";
@@ -79,9 +79,24 @@ export function RallyTools({ match, rally, run, onSide, onScore, onHow }: {
   );
 }
 
+/** What can be said about something the search wasn't sure of. */
+export function DoubtTools({ match, doubt, onAnswer }: { match: Match; doubt: Rally; onAnswer: (yes: boolean) => void }) {
+  return (
+    <section className="tools" aria-label="Selected question">
+      <h2>Is this a rally? <small>{clock(doubt.serve - match.start)}, {(doubt.dead - doubt.serve).toFixed(1)} s</small></h2>
+      <p className="hint">The search found a ball in play here, but it's probably something else. It's only in the video if you say yes.</p>
+      <div className="how suggested">
+        <span>Add it?</span>
+        <button title="Put it in the list (E)" onClick={() => onAnswer(true)}>Yes</button>
+        <button title="It isn't a rally (Del)" onClick={() => onAnswer(false)}>No</button>
+      </div>
+    </section>
+  );
+}
+
 export type Show = "all" | "flagged" | "suggested";
 
-export const RallyList = memo(function RallyList({ match, selected, showing, onShow, onConfirmAll, onSelect, onGo, onRemoveSet, onStartSet, onSwapEnds, onEndsChange, onTieBreak, waiting }: {
+export const RallyList = memo(function RallyList({ match, selected, showing, onShow, onConfirmAll, onSelect, onGo, onRemoveSet, onStartSet, onSwapEnds, onEndsChange, onTieBreak, waiting, onAnswer }: {
   match: Match;
   selected: string | null;
   showing: Show;
@@ -100,8 +115,11 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
   onEndsChange: (at: number | null) => void;
   /** Moments the teams were ready to play but no rally was found. */
   waiting: number[];
+  /** Whether something the search wasn't sure of is a rally. */
+  onAnswer: (id: string, yes: boolean) => void;
 }) {
   const current = useRef<HTMLButtonElement>(null);
+  const questions = doubtsBefore(match);
   const [menu, setMenu] = useState<number | null>(null);
   useEffect(() => {
     current.current?.scrollIntoView({ block: "nearest" });
@@ -123,10 +141,17 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
       <Icon name="eye" size={16} /><span>Teams were ready at {clock(t - match.start)}</span><span>Missed one?</span>
     </button>
   ));
+  const asked = (before: string) => showing !== "suggested" && questions.get(before)?.map((d) => (
+    <div key={d.id} className={`doubt${d.id === selected ? " selected" : ""}`}>
+      <button ref={d.id === selected ? current : null} aria-pressed={d.id === selected} title="Go there and watch it" onClick={() => onSelect(d.id)}><span>{clock(d.serve - match.start)}</span><span>Maybe a rally, {(d.dead - d.serve).toFixed(1)} s</span></button>
+      <button title="Put it in the list (E)" onClick={() => onAnswer(d.id, true)}>Yes</button>
+      <button title="It isn't a rally (Del)" onClick={() => onAnswer(d.id, false)}>No</button>
+    </div>
+  ));
   const score = scores(match);
   const near = nearTeams(match);
   const teams = names(match);
-  const flagged = match.rallies.filter((r) => r.flagged).length;
+  const flagged = match.rallies.filter((r) => r.flagged).length + doubts(match).length;
   const sets = Array.from({ length: match.setStarts.length + 1 }, (_, i) => match.rallies.filter((r) => setOf(match, r.serve) === i + 1));
   return (
     <>
@@ -141,7 +166,7 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
           ? <p className="hint confirm">Watch a rally, then press <kbd>E</kbd> if the suggestion is right.<button className="link" onClick={onConfirmAll}>Confirm all</button></p>
           : <p className="hint">No suggestions left. The scoreboard shows what you confirmed.</p>)}
         {sets.map((rallies, i) => {
-          if (!all && !rallies.some(shown)) return null;
+          if (!all && !rallies.some((r) => shown(r) || asked(r.id))) return null;
           const ends = endNames(match, near[i]);
           const result = score[i]?.final ? byTeam(score[i]!.points, near[i]) : null;
           const changed = rallies.findIndex((r) => r.id === score[i]?.changed);
@@ -188,8 +213,9 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
                 return (
                   <Fragment key={r.id}>
                     {all && n === changed && n > 0 && <p className="ends-change" title="At 8 points in a deciding set. If it was another rally, select it and use the menu of the set."><span>Teams change ends</span></p>}
+                    {asked(r.id)}
                     {hints(r.id)}
-                    {all && gaps.has(r.id) && n !== changed && !moments.has(r.id) && (
+                    {all && gaps.has(r.id) && n !== changed && !moments.has(r.id) && !questions.has(r.id) && (
                       <button className="gap" onClick={() => onGo(r.serve - gaps.get(r.id)!)}>
                         <Icon name="clock" size={16} /><span>{Math.round(gaps.get(r.id)!)} s without a rally</span><span>Missed one?</span>
                       </button>
@@ -211,6 +237,7 @@ export const RallyList = memo(function RallyList({ match, selected, showing, onS
             </section>
           );
         })}
+        {asked("")}
         {hints("")}
       </div>
     </>

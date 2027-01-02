@@ -1,6 +1,6 @@
 //! Puts together what several cameras found. The main camera leads: the others
 //! confirm its rallies, correct them where they saw more, and add what it missed.
-use crate::{detect, project::{Rally, Side}};
+use crate::{cues::Ready, detect, judge::MAYBE, project::{Rally, Side}};
 use serde::Serialize;
 
 /// A rally as one camera found it.
@@ -11,6 +11,8 @@ pub struct Sighting {
     pub score: f64,
     /// Neither waiting players nor a whistle came before it.
     pub alone: bool,
+    /// How likely it was a rally at all, 0 to 1.
+    pub real: f64,
 }
 
 /// How many rallies of the match each way finds.
@@ -107,10 +109,12 @@ pub fn join(main: &[Sighting], extra: &[Sighting], opposite: bool, covers: &dyn 
         a.score = a.score.max(b.score);
         r.confidence = Some((a.score / 3.0).min(1.0));
         a.alone &= b.alone;
+        // What both saw is no longer doubtful just because one of them had a poor view.
+        a.real = a.real.max(b.real);
         out.push(a);
     }
     for b in &extra {
-        if b.score >= threshold + SURE && !main.iter().any(|a| overlap(&a.rally, &b.rally) > -1.0) {
+        if b.score >= threshold + SURE && b.real >= MAYBE && !main.iter().any(|a| overlap(&a.rally, &b.rally) > -1.0) {
             let mut b = b.clone();
             b.rally.id.insert(0, 'x');
             b.rally.flagged = true;
@@ -120,6 +124,9 @@ pub fn join(main: &[Sighting], extra: &[Sighting], opposite: bool, covers: &dyn 
     out.sort_by(|a, b| a.rally.serve.total_cmp(&b.rally.serve));
     // A later end or an earlier serve must not run into the neighbour.
     for i in 1..out.len() {
+        if out[i].real < MAYBE {
+            continue;
+        }
         let next = out[i].rally.serve;
         let before = &mut out[i - 1].rally;
         if before.dead > next - 0.5 {
@@ -136,9 +143,11 @@ const ALONE_FIRST: f64 = 2.7;
 const ALONE_SECOND: f64 = 2.25;
 /// How much earlier the other model may have seen the serve.
 const LATE: f64 = 4.0;
+/// The players start moving about when the ball is hit, not this long after it.
+const STOOD: f64 = 0.9;
 
 /// Puts together what one camera found with each of the two ball models.
-pub fn agree(first: &[Sighting], second: &[Sighting], threshold: f64) -> Vec<Sighting> {
+pub fn agree(first: &[Sighting], second: &[Sighting], threshold: f64, ready: &[Ready]) -> Vec<Sighting> {
     let meets = |a: &Rally, b: &Rally| overlap(a, b) > 0.3;
     let mut out: Vec<Sighting> = Vec::new();
     for (i, a) in first.iter().enumerate() {
@@ -154,7 +163,9 @@ pub fn agree(first: &[Sighting], second: &[Sighting], threshold: f64) -> Vec<Sig
         // One of them often misses the serve and only sees the ball after it.
         let early = a.rally.serve - b.rally.serve;
         let free = i == 0 || first[i - 1].rally.dead < b.rally.serve;
-        if (CLOSE..LATE).contains(&early) && free {
+        // Unless the teams were still waiting then: that was the server bouncing the ball.
+        let waited = ready.iter().filter(|r| r.firm && r.from < b.rally.serve).any(|r| r.to > b.rally.serve + STOOD && (a.rally.serve - r.to).abs() < r.to - b.rally.serve);
+        if (CLOSE..LATE).contains(&early) && free && !waited {
             (a.rally.serve, a.rally.serving) = (b.rally.serve, b.rally.serving);
         }
         // The first lost the ball in the middle of a rally, and the second didn't.
@@ -187,7 +198,7 @@ mod tests {
 
     fn seen(serve: f64, dead: f64, side: Side, score: f64) -> Sighting {
         let rally = Rally { id: format!("a{serve}"), serve, dead, serving: Some(side), origin: Origin::Auto, confidence: Some(score / 3.0), flagged: score < 1.6, no_point: false, how: None, score_before: None };
-        Sighting { rally, score, alone: false }
+        Sighting { rally, score, alone: false, real: 1.0 }
     }
     use Side::{Far, Near};
 
@@ -207,10 +218,29 @@ mod tests {
     }
 
     #[test]
+    fn a_serve_is_not_moved_into_the_time_the_teams_waited() {
+        let first = [seen(33.0, 40.0, Near, 2.5), seen(63.0, 70.0, Near, 2.5)];
+        let second = [seen(31.0, 40.0, Far, 2.5), seen(61.0, 70.0, Far, 2.5)];
+        // They stood until the later serve in the first one, and until the earlier one in the second.
+        let ready = [Ready { from: 26.0, to: 33.0, firm: true }, Ready { from: 55.0, to: 61.3, firm: true }];
+        let out: Vec<_> = agree(&first, &second, 1.0, &ready).iter().map(|s| (s.rally.serve, s.rally.serving.unwrap())).collect();
+        assert_eq!(out, [(33.0, Near), (61.0, Far)]);
+    }
+
+    #[test]
+    fn a_second_camera_answers_a_question() {
+        let doubtful = |mut s: Sighting| { s.real = 0.1; s };
+        let main = [doubtful(seen(10.0, 14.0, Far, 1.2)), doubtful(seen(40.0, 42.0, Far, 1.2)), seen(60.0, 66.0, Near, 2.5)];
+        let extra = [seen(10.1, 14.5, Far, 2.4), seen(60.0, 66.0, Near, 2.4), doubtful(seen(90.0, 93.0, Near, 2.4))];
+        let out: Vec<_> = join(&main, &extra, false, &|_| true, 1.0).iter().map(|s| (s.rally.serve, s.real >= MAYBE)).collect();
+        assert_eq!(out, [(10.0, true), (40.0, false), (60.0, true)]);
+    }
+
+    #[test]
     fn both_ball_models_correct_each_other() {
         let first = [seen(10.0, 18.0, Far, 2.5), seen(33.0, 40.0, Near, 2.5), seen(50.0, 52.0, Far, 1.5), seen(70.0, 78.0, Far, 3.0), seen(100.0, 104.0, Near, 2.9), seen(108.0, 115.0, Far, 2.9)];
         let second = [seen(10.1, 18.5, Far, 2.4), seen(30.0, 40.0, Far, 2.5), seen(85.0, 90.0, Near, 2.4), seen(93.0, 95.0, Near, 1.3), seen(100.0, 115.2, Near, 3.0)];
-        let out: Vec<_> = agree(&first, &second, 1.0).iter().map(|s| (s.rally.serve, s.rally.dead, s.rally.serving.unwrap(), s.rally.flagged)).collect();
+        let out: Vec<_> = agree(&first, &second, 1.0, &[]).iter().map(|s| (s.rally.serve, s.rally.dead, s.rally.serving.unwrap(), s.rally.flagged)).collect();
         assert_eq!(out, [
             (10.0, 18.0, Far, false),
             // Seen from the serve on by the second only.

@@ -53,6 +53,8 @@ export interface Match {
   /** The last video made of this match. `key` tells whether it changed since. */
   exported?: { path: string; at: string; key: string } | null;
   rallies: Rally[];
+  /** Found by the search but probably not rallies. They aren't in the video until someone says yes. */
+  maybe?: Rally[];
   courts: Court[];
   /** The court in the picture of each extra camera, by its id. */
   viewCourts?: Record<string, Court[]>;
@@ -146,6 +148,8 @@ export interface Stats {
 export interface Compared { name: string; rallies: number; stats: Stats | null }
 export interface Detected {
   rallies: Rally[];
+  /** Probably not rallies, so the user decides. */
+  maybe: Rally[];
   stats: Stats | null;
   cameraMoved: number[];
   /** Both ball models were used. False for matches searched by an older version. */
